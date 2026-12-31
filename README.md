@@ -19,14 +19,23 @@
 
 ```mermaid
 flowchart TD
-    REQ["请求 (batch=1)"] --> SCHED["SGLang 调度器 (dllm mixin / AR)"]
+    REQ["请求 (batch=1)"] --> SCHED["SGLang 调度器 (dllm mixin / AR / EAGLE-3)"]
     SCHED --> FWD["模型前向 (block prefill · KV fusion)"]
-    FWD --> GATE["MoE Gate: logits -> top-8"]
-    GATE --> ROUTE["阶段感知缓存近似路由 greedy_swap (λ8=0.007 / λ4=0.018)"]
-    ROUTE --> PLAN["plan_waves: 驻留优先, 缺失按槽位分波 (每层 K=32 槽 LRU)"]
-    PLAN --> PAGEIN["page-in: SSD O_DIRECT -> 对齐缓冲 -> GPU 槽"]
-    PAGEIN --> GEMM["Fused MoE GEMM (Triton)"]
+    FWD --> GATE["MoE gate: logits -> top-8"]
+    GATE --> ROUTE["阶段感知缓存近似路由 greedy_swap (λ8 / λ4)"]
+    ROUTE --> PLAN["plan_waves: 驻留优先, 缺失专家按槽位分波"]
+    PLAN --> PAGEIN["page-in: SSD -> 对齐缓冲 -> GPU 槽"]
+    PAGEIN --> GEMM["fused MoE GEMM (Triton)"]
     GEMM --> FWD
+    subgraph STORE["专家存储层"]
+        SSD["safetensors / 9 MiB 连续单块 (SSD)"] --> DIO["O_DIRECT 对齐直读 (dio.py / io_uring)"]
+        DIO --> PAR["并发读 depth=4 (adaptive READ_FIXED)"]
+    end
+    PAR --> PAGEIN
+    subgraph RES["每层独立 GPU 专家槽"]
+        LRU["LRUPolicy x48 层 (每层 K=32 槽)"]
+    end
+    PLAN <--> LRU
 ```
 
 ---

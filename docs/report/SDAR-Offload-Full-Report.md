@@ -1,5 +1,7 @@
 # SDAR-30B-A3B 端侧 SSD 专家卸载与阶段感知缓存近似路由：完整报告
 
+> **开源代码、评测脚本与实验数据仓库**：https://github.com/ElevenX1126/SDAR-Offload（Apache-2.0，终版 Pure G3，全文所有证据链接均可直接点击跳转）
+
 ## 摘要
 
 **问题。** 在端侧单卡 NVIDIA GB10（Spark，约 121 GiB CPU/GPU 统一内存）上运行 30B 级 MoE 模型时，把大部分专家权重放在 SSD 上、按路由需要换入 GPU，是一种可行的部署方式。SDAR 是块扩散语言模型：一次前向处理一个 token 块，动态阈值解码能在一次前向里确认多个 token，因此比自回归（AR）需要更少的模型前向。本项目研究的是：在专家卸载条件下，“更少的前向”能否变成真实的解码加速，并在相对官方静态基线精度劣化小于 1% 的约束下达成约 50% 以上推理加速。
@@ -125,7 +127,7 @@ flowchart TD
 
 ### 3.2 对 SGLang 0.5.23 的改动
 
-基础版 overlay（v1/v2）相对官方 `sglang==0.5.23` 共有 19 个文件不同（新增 5 个），以 patch 形式保存在 [sdar_offload/sglang-0.5.23/](../../legacy/sglang-0.5.23-v1/)（终版 Pure G3 扩充至 23 个核心 Python 文件与 2 个零依赖 C 扩展，归档于 [sdar_offload/sglang-0.5.23-g3/](../../engine/README.md)，见 3.10 节与附录 A）。阶段感知路由仅在 `executor.py` 的 `greedy_swap` 中增加按前向长度 `T=4` 读取 `SDAR_BOUNDARY_SWAP_LAMBDA_T4` 的分支（未设置时回退到统一 λ，完全向后兼容）。
+基础版 overlay（v1/v2）相对官方 `sglang==0.5.23` 共有 19 个文件不同（新增 5 个），以 patch 形式保存在 [`legacy/sglang-0.5.23-v1/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/legacy/sglang-0.5.23-v1)（终版 Pure G3 扩充至 23 个核心 Python 文件与 2 个零依赖 C 扩展，归档于 [`engine/`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/engine/README.md)，见 3.10 节与附录 A）。阶段感知路由仅在 `executor.py` 的 `greedy_swap` 中增加按前向长度 `T=4` 读取 `SDAR_BOUNDARY_SWAP_LAMBDA_T4` 的分支（未设置时回退到统一 λ，完全向后兼容）。
 
 | 模块 | 文件（`sglang/srt/` 下） | 作用 |
 | --- | --- | --- |
@@ -239,7 +241,7 @@ flowchart LR
 **实现边界与 0-ULP 不变式**：
 - **432 MiB 锁页缓冲不是缓存扩容**：48 个 9 MiB 注册锁页缓冲仅作异步传输中转、用完即复用，不保存历史专家，每层依然严格锁死 32 个 GPU 槽。
 - **图边界**：动态 CPU 路由、LRU 淘汰、读盘与填槽、S2 `T=8` 的外层注意力（内层 MoE 仍走 G3 局部图）、prefill 及极少数容量多波层留在图外。
-- **0-ULP 守恒**：Pure G3 严格保留 SGLang 原生 BF16 cuBLAS 与原生 Triton `fused_moe`，关闭探索性定制算子（P0/P1-B）与 FP8；在完整 80 题实测中实现与 v2 的 **80/80 逐 token 及逐层换入完全一致**（完整可重建源码包见 [sdar_offload/sglang-0.5.23-g3/](../../engine/README.md)）。
+- **0-ULP 守恒**：Pure G3 严格保留 SGLang 原生 BF16 cuBLAS 与原生 Triton `fused_moe`，关闭探索性定制算子（P0/P1-B）与 FP8；在完整 80 题实测中实现与 v2 的 **80/80 逐 token 及逐层换入完全一致**（完整可重建源码包见 [`engine/`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/engine/README.md)）。
 
 ---
 
@@ -604,7 +606,7 @@ $$
 | λ=0.012, th=0.7 | 1.75 | 35.1 | 143 | 57.6 | 8.49 | +74.4% | 248.2 |
 | λ=0.012, th=0.9 | 1.53 | 36.2 | 118 | 55.4 | 7.90 | +62.1% | 264.2 |
 
-24/16 槽完整矩阵见 [odirect-mt7-results-20261207.md](../design/odirect-mt7-results-20261207.md) 与 [odirect-256-results-20261208.md](../design/odirect-256-results-20261208.md)。
+24/16 槽完整矩阵见 [`odirect-mt7-results-20261207.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/docs/design/odirect-mt7-results-20261207.md) 与 [`odirect-256-results-20261208.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/docs/design/odirect-256-results-20261208.md)。
 
 ---
 
@@ -768,26 +770,53 @@ $$
 
 ---
 
-## 附录 A 仓库代码结构与复现入口
+## 附录 A 公开仓库结构与三端部署映射
 
-本公开仓库将推理引擎、两端评测管线、离线复算与轻量结果统一组织如下（详见根级 [README.md](../../README.md) 与 [复现指南](../reproduction.md)）：
+本项目全部核心推理补丁、两端评测脚本、离线复算工具、机制配图与轻量实验主结果均已开源至 **[ElevenX1126/SDAR-Offload](https://github.com/ElevenX1126/SDAR-Offload)**（详见根级 [`README.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/README.md) 与 [`docs/reproduction.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/docs/reproduction.md)）。
+
+### A.1 GitHub 公开仓库目录结构
 
 ```text
-SDAR-Offload/
-├── engine/                       # ★ Pure G3 推理引擎（23 文件统一补丁、io_uring/C 路由源码、9 MiB 打包器、apply_overlay.sh）
+SDAR-Offload/                             # https://github.com/ElevenX1126/SDAR-Offload
+├── engine/                               # ★ Pure G3 终版推理引擎（23 文件统一补丁、SHA256、零依赖 io_uring/C 路由、9 MiB 打包器、apply_overlay.sh）
 ├── eval/
-│   ├── speed_spark/              # ★ Spark GB10 速度评测（O_DIRECT 80 题自然 EOS 脚本、题单、0-ULP 对账与单测）
-│   └── accuracy_a100/            # ★ A100 六项全量精度评测（PinnedExpertStore、15 文件补丁、编排与配对符号检验脚本）
+│   ├── speed_spark/                      # ★ Spark GB10 速度评测（O_DIRECT 80 题自然 EOS 脚本、题单、0-ULP 对账报表与单测）
+│   └── accuracy_a100/                    # ★ A100 六项全量精度评测（PinnedExpertStore、15 文件补丁、多卡编排与配对符号检验脚本）
 ├── analysis/
-│   ├── routing/                  # 离线路由分析（trace、Belady 回放、α/λ 诊断）
-│   └── timeline_g3/              # G0–G3 8 题消融、Nsight 时间线并集复算与交互式摘要
-├── results/                      # 轻量主结果汇总（80 题 REPORT_80.txt、timing80.csv、A100 六项 summary.json 等）
-├── explorations/                 # 探索分支（SM121 BF16 定制算子反证、Block-FP8 原型、G2 消融对照，未合入 G3）
-├── docs/                         # 完整技术报告、专题设计文档与端到端复现指南
-└── legacy/                       # 早期 v1 19 文件基线补丁与历史尝试线索引
+│   ├── routing/                          # 离线路由分析（trace 采集、Belady 回放、α/λ 诊断）
+│   └── timeline_g3/                      # G0–G3 8 题消融、Nsight 硬件时间线并集复算与交互式摘要（index.html）
+├── results/
+│   ├── speed_mtbench80/                  # Spark 80 题终版对账报表（REPORT_80.txt、code_manifest.sha256、timing80.csv 等）
+│   ├── accuracy_a100/                    # A100 六项 16,823 题主结果与源码指纹（code2 / 3bench / mmlu）
+│   └── ablations/                        # 消融汇总 CSV、NVMe 基准、官方基线表及 evidence/ 全部消融记录
+├── explorations/                         # 探索分支与反证（未合入 G3：SM121 定制算子反证、Block-FP8 原型、G2 消融对照）
+├── docs/
+│   ├── report/                           # 本完整技术报告（SDAR-Offload-Full-Report.md）
+│   ├── design/                           # 专题设计记录（O_DIRECT、瓶颈分析、BF16 时序规划、FP8 报告）
+│   ├── figures/                          # Decode 前向拆解机制配图（PNG）
+│   └── reproduction.md                   # 端到端环境搭建与复现指南
+└── legacy/                               # 早期 v1 19 文件基线补丁、旧版 parallel_store.py 与历史负结果索引
 ```
 
-> 说明：60 GB 模型权重、9 MiB 连续权重包、原始 Nsight `.sqlite` 与 183 MB 全量题单不包含在 Git 仓库内；请按 [复现指南](../reproduction.md) 下载上游模型并通过 `engine/tools/pack_bf16.py` 在本地生成。
+| 核心入口 | GitHub 直达链接 |
+| --- | --- |
+| 终版 Pure G3 引擎与一键重建脚本 | [`engine/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/engine) · [`apply_overlay.sh`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/engine/apply_overlay.sh) · [`pack_bf16.py`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/engine/tools/pack_bf16.py) |
+| Spark GB10 80 题速度评测套件 | [`eval/speed_spark/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/eval/speed_spark) · [`launch_g3_80.sh`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/eval/speed_spark/launch_g3_80.sh) · [`report_g3_80.py`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/eval/speed_spark/report_g3_80.py) |
+| A100 六项全量精度评测套件 | [`eval/accuracy_a100/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/eval/accuracy_a100) · [`backing_store.py`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/eval/accuracy_a100/scripts/backing_store.py) |
+| 离线路由与 G3 Nsight 时间线复算 | [`analysis/routing/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/analysis/routing) · [`analysis/timeline_g3/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/analysis/timeline_g3) |
+| 轻量实验主结果与全量消融证据 | [`results/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/results) · [`explorations/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/explorations) |
+
+### A.2 三端运行部署角色映射
+
+研究与评测工作实际分布在三个角色清晰的运行端，外部复现时按需拉取同一 GitHub 仓库的对应模块即可：
+
+| 运行端角色 | 硬件环境 | 对应仓库目录 | 本地生成 / 不入仓的大体积资产 |
+| --- | --- | --- | --- |
+| **端侧速度评测端**（Spark GB10） | 单卡 NVIDIA GB10（121 GiB 统一内存）+ 单盘 PCIe Gen4×4 NVMe SSD | [`engine/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/engine)、[`eval/speed_spark/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/eval/speed_spark)、[`explorations/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/explorations) | 两套上游 BF16 权重（~114 GiB）、离线打包的 9 MiB 连续单块 `experts.bin`（~108 GiB）、运行态 `overlay/` 及编译产物 `.so`、原始 Nsight `.nsys-rep`/`.sqlite` |
+| **多卡精度评测端**（A100 节点） | 5 × NVIDIA A100-SXM4-80GB + 大容量主机内存 | [`eval/accuracy_a100/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/eval/accuracy_a100) | 上游 BF16 权重、OpenCompass 六大基准数据集与 16,823 题原始预测正文 |
+| **开发控制与离线复算端**（普通 CPU 主机） | 任意 macOS / Linux CPU 节点（无需 GPU） | [`analysis/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/analysis)、[`results/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/results)、[`docs/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/docs) | 仅克隆本仓库（~4.5 MiB）即可秒级复算 `analysis/timeline_g3/{analyze.py,review.py}` 并核验全部 116 项 SHA-256 指纹 |
+
+> 请按 [`docs/reproduction.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/docs/reproduction.md) 从官方上游下载模型权重，并通过 `engine/apply_overlay.sh` 与 `engine/tools/pack_bf16.py` 在目标机器上重建运行环境。
 
 ## 附录 B 环境与版本
 
@@ -804,20 +833,22 @@ SDAR-Offload/
 
 ## 附录 C 证据索引
 
-| 结论 | 本地证据 | 远端运行目录 |
+下表全部证据均已脱敏归档至公开仓库 [`ElevenX1126/SDAR-Offload`](https://github.com/ElevenX1126/SDAR-Offload)，点击即可直达对应原始记录：
+
+| 结论 | GitHub 证据文件（均可直达） | 评测平台与复现口径 |
 | --- | --- | --- |
-| **★ Pure G3 终版 80 题成对速度与四方对账** | [REPORT_80.txt](../../results/speed_mtbench80/REPORT_80.txt)、[artifacts 副本](../../results/speed_mtbench80/REPORT_80.txt) | Spark 16：`current/mtbench80_g3` |
-| **★ 主结论完整 6/6 全原生精度（A100 16,823 题）** | [a100_phase_aware/README.md](../../eval/accuracy_a100/README.md)、`s2-th085-6bench README` | A100：`current/s2_phase_aware_{code2,3bench,mmlu}` |
-| **G0–G3 8 题消融与 Nsight 时间线并集复算** | [bf16_g3/README.md](../../analysis/timeline_g3/README.md)、[summary.csv](../../analysis/timeline_g3/summary.csv)、[nvme.md](../../results/ablations/nvme_benchmark.md) | Spark 16：`current/g3_runtime` |
-| **v2 / G0 80 题速度对照与 `D_allin` 反证** | [spark16-mtbench80-s2-ar](../../results/speed_mtbench80/v2_mtbench80_summary.json)、[timing80.csv](../../results/speed_mtbench80/timing80.csv)、[bf16_kernels](../../explorations/sm121_bf16_kernels/README.md) | Spark 16：`current/mtbench80_{v2,g0,allin}` |
-| **纯步 `T8 × T4` 网格与高原稳健性** | `pure-step-2x2-code2 README` | A100：`run_3step2x2_5gpu_20261224-1450.log` |
-| **行权重与逐层分层负结果消融** | `ablation-6group-code2 README` | A100：`run_6ablation_5gpu_20261224-1117.log` 等 |
-| **`SDAR 0.85` 无近似基线** | `noswap-th085-baseline README` | A100：`current/baseline_noswap_th085_*` |
-| **Block-FP8 Phase 1/2 探索记录（未采用）** | [fp8-phase1](../design/fp8-phase1-spark16-20261229.md)、[fp8-phase2](../design/fp8-phase2-spark16-20261229.md) | Spark 16：`runs/phase{1,2,3}-fp8-20261229` |
-| 前代统一 λ 80 题速度对照（Spark 11） | `spark11-mtbench80 README`、`α=0.42 对照` | Spark 11：`spark11-mtbench80-first-32slot-odirect-20261210-PQjnMb` |
-| 32/24/16 槽定长系统边界矩阵 | [odirect-mt7-results-20261207.md](../design/odirect-mt7-results-20261207.md)、[odirect-256-results-20261208.md](../design/odirect-256-results-20261208.md) | Spark 11/12 对应 `odirect` 运行目录 |
-| 前代统一 λ=0.010 精度与对照 | `rep1 results.json`、`rep2 summary.json`、[baseline-table.json](../../results/ablations/official_baseline_table.json) | A100：`current/legacy_unified_lam010_6bench` |
-| 瓶颈与 logits 离线回放 | `artifacts/execution/20261130/sdar-b4-route-trace/`、`current-route-and-status-20261130.md` | Spark 12：`sglang-redhat-eagle3-20261122-LBZ3X1/sdar-b4-route-trace-20261130` |
+| **★ Pure G3 终版 80 题成对速度与四方对账** | [`REPORT_80.txt`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/speed_mtbench80/REPORT_80.txt) · [`code_manifest.sha256`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/speed_mtbench80/code_manifest.sha256) | Spark GB10，MT-Bench 80 题自然 EOS，32 槽纯 BF16 `O_DIRECT` |
+| **★ 主结论完整 6/6 全原生精度（A100 16,823 题）** | [`eval/accuracy_a100/README.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/eval/accuracy_a100/README.md) · [`s2-th085-6bench.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/s2-th085-6bench.md) · [`results/accuracy_a100/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/results/accuracy_a100) | 5 × A100-80GB，32 槽 `PinnedExpertStore`，OpenCompass 官方协议 |
+| **G0–G3 8 题消融与 Nsight 时间线并集复算** | [`analysis/timeline_g3/README.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/analysis/timeline_g3/README.md) · [`summary.csv`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/analysis/timeline_g3/summary.csv) · [`nvme_benchmark.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/nvme_benchmark.md) | Spark GB10，8 题交错 + 16 步 Nsight 区间并集（支持本地 CPU 秒级复算） |
+| **v2 / G0 80 题速度对照与 `D_allin` 反证** | [`v2_mtbench80_summary.json`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/speed_mtbench80/v2_mtbench80_summary.json) · [`timing80.csv`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/speed_mtbench80/timing80.csv) · [`sm121_bf16_kernels/`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/explorations/sm121_bf16_kernels/README.md) | Spark GB10，同机 80 题自然 EOS 四方同口径对比 |
+| **纯步 `T8 × T4` 网格与高原稳健性** | [`pure-step-2x2-code2.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/pure-step-2x2-code2.md) · [`unified-5gpu-code2.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/unified-5gpu-code2.md) | A100，HumanEval + MBPP（421 题）成对网格扫描 |
+| **行权重与逐层分层负结果消融** | [`ablation-6group-code2.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/ablation-6group-code2.md) · [`layer-lambda-code2.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/layer-lambda-code2.md) · [`cw3-lam010-th085-6bench.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/cw3-lam010-th085-6bench.md) · [`g4-th085-6bench.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/g4-th085-6bench.md) | A100，32 槽 `th=0.85` 对比消融 |
+| **`SDAR 0.85` 无近似基线与 Lookahead 探针** | [`noswap-th085-baseline.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/noswap-th085-baseline.md) · [`lookahead-probe.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/lookahead-probe.md) | A100 六项全量无近似对照与跨层预取可行性探针 |
+| **Block-FP8 Phase 1/2 探索记录（暂缓未纳入）** | [`fp8-phase1-spark16-20261229.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/docs/design/fp8-phase1-spark16-20261229.md) · [`fp8-phase2-spark16-20261229.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/docs/design/fp8-phase2-spark16-20261229.md) · [`explorations/block_fp8/`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/explorations/block_fp8/README.md) | Spark GB10，Block-128×128 E4M3 仅专家离线量化原型 |
+| 前代统一 λ 80 题速度对照（Spark 11） | [`spark11-mtbench80-unified-lam.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/spark11-mtbench80-unified-lam.md) · [`spark11-mtbench80-alpha042.json`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/spark11-mtbench80-alpha042.json) | Spark GB10（历史机），统一 `λ=0.010` / `α=0.42` 32 槽 `O_DIRECT` |
+| 32/24/16 槽定长系统边界矩阵 | [`odirect-mt7-results-20261207.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/docs/design/odirect-mt7-results-20261207.md) · [`odirect-256-results-20261208.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/docs/design/odirect-256-results-20261208.md) | Spark GB10，MT-Bench 7 题 × 128/256 token 槽位与 λ 边界扫描 |
+| 前代统一 λ=0.010 精度与官方静态对照 | [`a100-unified-lam010-rep1.json`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/a100-unified-lam010-rep1.json) · [`a100-unified-lam010-rep2.json`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/evidence/a100-unified-lam010-rep2.json) · [`official_baseline_table.json`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/results/ablations/official_baseline_table.json) | A100，前代 `th=0.8, λ=0.010` 两次重复与 SDAR 论文 Table 1 |
+| 瓶颈剖析、机制配图与 logits 离线回放 | [`route-bottleneck-20261130.md`](https://github.com/ElevenX1126/SDAR-Offload/blob/main/docs/design/route-bottleneck-20261130.md) · [`analysis/routing/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/analysis/routing) · [`docs/figures/`](https://github.com/ElevenX1126/SDAR-Offload/tree/main/docs/figures) | 离线路由 trace、Belady 淘汰上界回放与 Decode 前向拆解配图 |
 
 ## 附录 D static 参照来源与本机复现核对
 

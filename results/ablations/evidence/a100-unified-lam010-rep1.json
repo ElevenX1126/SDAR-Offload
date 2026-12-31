@@ -1,0 +1,452 @@
+{
+  "job_id": "dlc1t2d8235t0t1c",
+  "run": "sdar-b4-lam010-th08-32-pinned-6bench-4gpu-cpu32-20261209-091320",
+  "summary": {
+    "results": {
+      "humaneval": {
+        "requests": 164,
+        "score": 84.14634146341463,
+        "metric": "humaneval_pass@1",
+        "reference_sdar_b4": 87.2,
+        "difference_pp": -3.053658536585374,
+        "length_stops": 0,
+        "dataset_scores": {
+          "openai_humaneval": 84.14634146341463
+        }
+      },
+      "mbpp": {
+        "requests": 257,
+        "score": 68.09338521400778,
+        "metric": "score",
+        "reference_sdar_b4": 71.6,
+        "difference_pp": -3.5066147859922125,
+        "length_stops": 0,
+        "dataset_scores": {
+          "sanitized_mbpp": 68.09338521400778
+        }
+      },
+      "gsm8k": {
+        "requests": 1319,
+        "score": 91.3570887035633,
+        "metric": "accuracy",
+        "reference_sdar_b4": 91.4,
+        "difference_pp": -0.04291129643669933,
+        "length_stops": 3,
+        "dataset_scores": {
+          "gsm8k": 91.3570887035633
+        }
+      },
+      "math500": {
+        "requests": 500,
+        "score": 77,
+        "metric": "accuracy",
+        "reference_sdar_b4": 77.8,
+        "difference_pp": -0.7999999999999972,
+        "length_stops": 7,
+        "dataset_scores": {
+          "math_prm800k_500": 77
+        }
+      },
+      "ifeval": {
+        "requests": 541,
+        "score": 58.225508317929766,
+        "metric": "Prompt-level-strict-accuracy",
+        "reference_sdar_b4": 60.6,
+        "difference_pp": -2.3744916820702358,
+        "length_stops": 21,
+        "dataset_scores": {
+          "IFEval": 58.225508317929766
+        }
+      },
+      "mmlu": {
+        "requests": 14042,
+        "score": 82.67632963593282,
+        "metric": "subject_macro_accuracy",
+        "reference_sdar_b4": 82.8,
+        "difference_pp": -0.12367036406718057,
+        "length_stops": 0,
+        "dataset_scores": {
+          "lukaemon_mmlu_abstract_algebra": 67,
+          "lukaemon_mmlu_anatomy": 80.74074074074075,
+          "lukaemon_mmlu_astronomy": 91.44736842105263,
+          "lukaemon_mmlu_business_ethics": 80,
+          "lukaemon_mmlu_clinical_knowledge": 87.54716981132076,
+          "lukaemon_mmlu_college_biology": 93.75,
+          "lukaemon_mmlu_college_chemistry": 65,
+          "lukaemon_mmlu_college_computer_science": 79,
+          "lukaemon_mmlu_college_mathematics": 68,
+          "lukaemon_mmlu_college_medicine": 81.5028901734104,
+          "lukaemon_mmlu_college_physics": 71.56862745098039,
+          "lukaemon_mmlu_computer_security": 88,
+          "lukaemon_mmlu_conceptual_physics": 93.19148936170212,
+          "lukaemon_mmlu_econometrics": 70.17543859649122,
+          "lukaemon_mmlu_electrical_engineering": 84.13793103448276,
+          "lukaemon_mmlu_elementary_mathematics": 89.15343915343915,
+          "lukaemon_mmlu_formal_logic": 68.25396825396825,
+          "lukaemon_mmlu_global_facts": 51,
+          "lukaemon_mmlu_high_school_biology": 93.87096774193549,
+          "lukaemon_mmlu_high_school_chemistry": 79.3103448275862,
+          "lukaemon_mmlu_high_school_computer_science": 90,
+          "lukaemon_mmlu_high_school_european_history": 84.84848484848484,
+          "lukaemon_mmlu_high_school_geography": 93.93939393939394,
+          "lukaemon_mmlu_high_school_government_and_politics": 95.85492227979275,
+          "lukaemon_mmlu_high_school_macroeconomics": 87.94871794871794,
+          "lukaemon_mmlu_high_school_mathematics": 65.92592592592592,
+          "lukaemon_mmlu_high_school_microeconomics": 94.53781512605042,
+          "lukaemon_mmlu_high_school_physics": 80.13245033112582,
+          "lukaemon_mmlu_high_school_psychology": 94.12844036697248,
+          "lukaemon_mmlu_high_school_statistics": 79.62962962962963,
+          "lukaemon_mmlu_high_school_us_history": 92.15686274509804,
+          "lukaemon_mmlu_high_school_world_history": 91.56118143459916,
+          "lukaemon_mmlu_human_aging": 81.16591928251121,
+          "lukaemon_mmlu_human_sexuality": 87.02290076335878,
+          "lukaemon_mmlu_international_law": 90.08264462809917,
+          "lukaemon_mmlu_jurisprudence": 91.66666666666666,
+          "lukaemon_mmlu_logical_fallacies": 85.88957055214725,
+          "lukaemon_mmlu_machine_learning": 75,
+          "lukaemon_mmlu_management": 87.37864077669903,
+          "lukaemon_mmlu_marketing": 92.73504273504274,
+          "lukaemon_mmlu_medical_genetics": 94,
+          "lukaemon_mmlu_miscellaneous": 90.80459770114942,
+          "lukaemon_mmlu_moral_disputes": 80.34682080924856,
+          "lukaemon_mmlu_moral_scenarios": 63.128491620111724,
+          "lukaemon_mmlu_nutrition": 88.88888888888889,
+          "lukaemon_mmlu_philosophy": 85.85209003215434,
+          "lukaemon_mmlu_prehistory": 88.88888888888889,
+          "lukaemon_mmlu_professional_accounting": 71.63120567375887,
+          "lukaemon_mmlu_professional_law": 58.93089960886571,
+          "lukaemon_mmlu_professional_medicine": 89.33823529411765,
+          "lukaemon_mmlu_professional_psychology": 86.76470588235294,
+          "lukaemon_mmlu_public_relations": 76.36363636363637,
+          "lukaemon_mmlu_security_studies": 83.6734693877551,
+          "lukaemon_mmlu_sociology": 91.54228855721394,
+          "lukaemon_mmlu_us_foreign_policy": 95,
+          "lukaemon_mmlu_virology": 55.42168674698795,
+          "lukaemon_mmlu_world_religions": 87.71929824561403
+        }
+      }
+    },
+    "total": 16823,
+    "workers": {
+      "gpu0": 4171,
+      "gpu1": 4224,
+      "gpu2": 4209,
+      "gpu3": 4219
+    },
+    "manifest_sha256": "a5f120c1bfc4427bbc7079abf875f275d24659be81ce6a025a0f283bb41cc758",
+    "checkpoint_commit": "f5add2a159163a2a8f07e9da7dfcbfaadc73d6d4"
+  },
+  "anomalies": {
+    "gsm8k/20": {
+      "benchmark": "gsm8k",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "math_prm800k_500/9": {
+      "benchmark": "math500",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "math_prm800k_500/24": {
+      "benchmark": "math500",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/104": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/192": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/223": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": {
+        "period_tokens": 35,
+        "suffix_tokens": 4096
+      }
+    },
+    "IFEval/454": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/530": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "math_prm800k_500/41": {
+      "benchmark": "math500",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/31": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/166": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/310": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": {
+        "period_tokens": 58,
+        "suffix_tokens": 4051
+      }
+    },
+    "IFEval/349": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": {
+        "period_tokens": 52,
+        "suffix_tokens": 4008
+      }
+    },
+    "IFEval/422": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "gsm8k/214": {
+      "benchmark": "gsm8k",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "math_prm800k_500/217": {
+      "benchmark": "math500",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "math_prm800k_500/285": {
+      "benchmark": "math500",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "math_prm800k_500/351": {
+      "benchmark": "math500",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/167": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/235": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/273": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": {
+        "period_tokens": 50,
+        "suffix_tokens": 4096
+      }
+    },
+    "IFEval/351": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": {
+        "period_tokens": 39,
+        "suffix_tokens": 4014
+      }
+    },
+    "IFEval/407": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/461": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": {
+        "period_tokens": 37,
+        "suffix_tokens": 4096
+      }
+    },
+    "gsm8k/587": {
+      "benchmark": "gsm8k",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "math_prm800k_500/484": {
+      "benchmark": "math500",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/65": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/194": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    },
+    "IFEval/213": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": {
+        "period_tokens": 5,
+        "suffix_tokens": 4079
+      }
+    },
+    "IFEval/464": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": {
+        "period_tokens": 54,
+        "suffix_tokens": 4087
+      }
+    },
+    "IFEval/495": {
+      "benchmark": "ifeval",
+      "tokens": 4096,
+      "finish_reason": {
+        "type": "length",
+        "length": 4096
+      },
+      "repeated_suffix": null
+    }
+  },
+  "exits": {
+    "gpu3.exit": "0",
+    "gpu1.exit": "0",
+    "gpu2.exit": "0",
+    "gpu0.exit": "0",
+    "run.exit": "0"
+  },
+  "finished": "2026-12-09T17:37:24+08:00"
+}

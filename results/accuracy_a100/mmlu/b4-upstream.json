@@ -1,0 +1,254 @@
+{
+  "repo": "JetLM/SDAR-30B-A3B-Chat",
+  "revision": "f5add2a159163a2a8f07e9da7dfcbfaadc73d6d4",
+  "files": [
+    {
+      "rfilename": "added_tokens.json",
+      "size": 729
+    },
+    {
+      "rfilename": "chat_template.jinja",
+      "size": 4116
+    },
+    {
+      "rfilename": "config.json",
+      "size": 1158
+    },
+    {
+      "rfilename": "configuration_sdar_moe.py",
+      "size": 13150
+    },
+    {
+      "rfilename": "generation_config.json",
+      "size": 239
+    },
+    {
+      "rfilename": "layer-0-ep-0-of-1.safetensors",
+      "size": 1246289008
+    },
+    {
+      "rfilename": "layer-1-ep-0-of-1.safetensors",
+      "size": 1246289008
+    },
+    {
+      "rfilename": "layer-10-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-11-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-12-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-13-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-14-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-15-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-16-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-17-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-18-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-19-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-2-ep-0-of-1.safetensors",
+      "size": 1246289008
+    },
+    {
+      "rfilename": "layer-20-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-21-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-22-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-23-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-24-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-25-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-26-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-27-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-28-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-29-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-3-ep-0-of-1.safetensors",
+      "size": 1246289008
+    },
+    {
+      "rfilename": "layer-30-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-31-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-32-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-33-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-34-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-35-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-36-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-37-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-38-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-39-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-4-ep-0-of-1.safetensors",
+      "size": 1246289008
+    },
+    {
+      "rfilename": "layer-40-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-41-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-42-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-43-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-44-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-45-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-46-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-47-ep-0-of-1.safetensors",
+      "size": 1246289400
+    },
+    {
+      "rfilename": "layer-5-ep-0-of-1.safetensors",
+      "size": 1246289008
+    },
+    {
+      "rfilename": "layer-6-ep-0-of-1.safetensors",
+      "size": 1246289008
+    },
+    {
+      "rfilename": "layer-7-ep-0-of-1.safetensors",
+      "size": 1246289008
+    },
+    {
+      "rfilename": "layer-8-ep-0-of-1.safetensors",
+      "size": 1246289008
+    },
+    {
+      "rfilename": "layer-9-ep-0-of-1.safetensors",
+      "size": 1246289008
+    },
+    {
+      "rfilename": "merges.txt",
+      "size": 1671853
+    },
+    {
+      "rfilename": "model.safetensors.index.json",
+      "size": 1733537
+    },
+    {
+      "rfilename": "modeling_sdar_moe.py",
+      "size": 46439
+    },
+    {
+      "rfilename": "others.safetensors",
+      "size": 1244664104
+    },
+    {
+      "rfilename": "special_tokens_map.json",
+      "size": 632
+    },
+    {
+      "rfilename": "tokenization_qwen2.py",
+      "size": 13964
+    },
+    {
+      "rfilename": "tokenizer.json",
+      "size": 11422654
+    },
+    {
+      "rfilename": "tokenizer_config.json",
+      "size": 5654
+    },
+    {
+      "rfilename": "vocab.json",
+      "size": 3383407
+    }
+  ]
+}

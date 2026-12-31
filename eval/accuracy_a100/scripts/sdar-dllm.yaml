@@ -1,0 +1,4 @@
+threshold: 0.85
+sdar_block_prefill: true
+block_size: 4
+sdar_fused_commit: true

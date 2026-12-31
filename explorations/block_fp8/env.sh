@@ -1,0 +1,15 @@
+set -eu
+test "$(hostname)" = spark-gb10
+BASE=${SDAR_ROOT:-/path/to/sdar-workspace}
+REF=$BASE/runs/mtbench80-s2-ar-20261224
+RUN=$BASE/runs/phase2-fp8-20261229
+PHASE1=$BASE/runs/phase1-fp8-20261229
+export CUDA_HOME=/usr/local/cuda TRITON_PTXAS_PATH=/usr/local/cuda/bin/ptxas
+export PATH="$BASE/runtime/bin:$CUDA_HOME/bin:$PATH" PYTHONPATH="$RUN/overlay:$REF/overlay:$BASE/experiment:$BASE/common"
+export TRITON_CACHE_DIR="$RUN/triton" FLASHINFER_WORKSPACE_BASE="$BASE/flashinfer"
+export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+export PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=4
+export SDAR_FP8_PACK_ROOT="$RUN/packs" SGLANG_SSD_EXPERT_OFFLOAD=1 SDAR_SSD_O_DIRECT=1 SGLANG_EXPERT_READ_DEPTH=4 SDAR_HIT_FIRST_MODE=baseline
+export EXPERT_BENCH_DEVICE_STAT=/sys/class/block/nvme0n1/stat
+unset SDAR_BOUNDARY_SWAP SDAR_SWAP_LOG SDAR_TRACE_ROUTES
+cd "$RUN"

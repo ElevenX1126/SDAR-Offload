@@ -1,0 +1,36 @@
+{
+  "results": {
+    "humaneval": {
+      "requests": 164,
+      "score": 85.97560975609755,
+      "metric": "humaneval_pass@1",
+      "reference_sdar_b4": 87.2,
+      "difference_pp": -1.224390243902448,
+      "length_stops": 0,
+      "dataset_scores": {
+        "openai_humaneval": 85.97560975609755
+      }
+    },
+    "mbpp": {
+      "requests": 257,
+      "score": 73.54085603112841,
+      "metric": "score",
+      "reference_sdar_b4": 71.6,
+      "difference_pp": 1.940856031128419,
+      "length_stops": 0,
+      "dataset_scores": {
+        "sanitized_mbpp": 73.54085603112841
+      }
+    }
+  },
+  "total": 421,
+  "workers": {
+    "gpu0": 119,
+    "gpu1": 110,
+    "gpu2": 0,
+    "gpu3": 94,
+    "gpu4": 98
+  },
+  "manifest_sha256": "1ba550f4e5c435302b48a24d8a0c9d524b844f36481045f3364dcdc0ac08ed32",
+  "checkpoint_commit": "f5add2a159163a2a8f07e9da7dfcbfaadc73d6d4"
+}

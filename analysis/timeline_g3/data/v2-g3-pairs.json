@@ -1,0 +1,406 @@
+{
+  "ar": [
+    {
+      "item": "mtbench/0",
+      "fw": 127,
+      "tokens": 128,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "eca53486146df12da03b74f2baba60420ab45570e74a4032944c1e87885e1920",
+      "same_counts": true,
+      "old": {
+        "seconds": 24.351306869182736,
+        "expert_loads": 8325,
+        "pager_read_wait_seconds": 12.393402785644867,
+        "page_in_seconds": 16.88205345417373,
+        "wave_execution_seconds": 3.776233152949484,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 17.415919397724792,
+        "expert_loads": 8325,
+        "pager_read_wait_seconds": 10.151441507739946,
+        "page_in_seconds": 12.217603525845334,
+        "wave_execution_seconds": 2.546028928555548,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/10",
+      "fw": 127,
+      "tokens": 128,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "2a21728e95df7b052ac4bf5e05dfd7f5f9f6937316aaa4326a74caaf63995cb8",
+      "same_counts": true,
+      "old": {
+        "seconds": 21.578133306931704,
+        "expert_loads": 7050,
+        "pager_read_wait_seconds": 11.522946517914534,
+        "page_in_seconds": 14.98629002389498,
+        "wave_execution_seconds": 3.4925856633768415,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 14.964719032868743,
+        "expert_loads": 7050,
+        "pager_read_wait_seconds": 9.941589075373486,
+        "page_in_seconds": 10.753813305404037,
+        "wave_execution_seconds": 2.3630050582140685,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/20",
+      "fw": 123,
+      "tokens": 124,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "8b1c550bbb63f5e11fa78bfe8e6ba41f97ad09e851b22a33fd426adb59ababdd",
+      "same_counts": true,
+      "old": {
+        "seconds": 32.896491238847375,
+        "expert_loads": 12101,
+        "pager_read_wait_seconds": 16.12574467936065,
+        "page_in_seconds": 23.120393287972547,
+        "wave_execution_seconds": 4.422434303224785,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 22.310087457997724,
+        "expert_loads": 12101,
+        "pager_read_wait_seconds": 16.582812887383625,
+        "page_in_seconds": 18.131032393313944,
+        "wave_execution_seconds": 2.3429113931283356,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/30",
+      "fw": 127,
+      "tokens": 128,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "130c8bf86810cb911641257dccd6299299ea1d6598b9e21ebe0a8fc4ec3080f9",
+      "same_counts": true,
+      "old": {
+        "seconds": 35.71534620237071,
+        "expert_loads": 13191,
+        "pager_read_wait_seconds": 17.642009418806992,
+        "page_in_seconds": 25.286270488402806,
+        "wave_execution_seconds": 4.659078112053452,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 24.278874051757157,
+        "expert_loads": 13191,
+        "pager_read_wait_seconds": 18.087751243030652,
+        "page_in_seconds": 19.790655047865584,
+        "wave_execution_seconds": 2.459695328671485,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/40",
+      "fw": 127,
+      "tokens": 128,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "92a0433366e970cc606fc21353cec940c6aa813cf9c319e59e056ab4c5b434b8",
+      "same_counts": true,
+      "old": {
+        "seconds": 31.56167592050042,
+        "expert_loads": 11118,
+        "pager_read_wait_seconds": 15.689329954911955,
+        "page_in_seconds": 22.117581528262235,
+        "wave_execution_seconds": 4.326786753304768,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 21.588220603298396,
+        "expert_loads": 11118,
+        "pager_read_wait_seconds": 13.497776594245806,
+        "page_in_seconds": 16.299306052736938,
+        "wave_execution_seconds": 2.577525376930833,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/51",
+      "fw": 8,
+      "tokens": 9,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "4ffa98da5119e0bcd87d5e09c01684cbcd56a654a2031b39c80c504285d78a60",
+      "same_counts": true,
+      "old": {
+        "seconds": 2.1498429180355743,
+        "expert_loads": 870,
+        "pager_read_wait_seconds": 1.2022528264205903,
+        "page_in_seconds": 1.6669709167908877,
+        "wave_execution_seconds": 0.23969894414534793,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 1.5693101142533123,
+        "expert_loads": 870,
+        "pager_read_wait_seconds": 1.1922582518309355,
+        "page_in_seconds": 1.2951589762233198,
+        "wave_execution_seconds": 0.15304972794651986,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/60",
+      "fw": 127,
+      "tokens": 128,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "866cecce4c7298313075ea972e336911d94fe22fff553532a25ca1f54b2a7a34",
+      "same_counts": true,
+      "old": {
+        "seconds": 27.183901101117954,
+        "expert_loads": 9737,
+        "pager_read_wait_seconds": 13.56808242551051,
+        "page_in_seconds": 19.158636083011515,
+        "wave_execution_seconds": 3.9029595843702554,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 18.971577528631315,
+        "expert_loads": 9737,
+        "pager_read_wait_seconds": 13.48502678098157,
+        "page_in_seconds": 14.675686870701611,
+        "wave_execution_seconds": 2.396964353021234,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/70",
+      "fw": 127,
+      "tokens": 128,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "03775dc477541913d1905e3ae89e006d46e55fbc371ef6597a989eb583d9da63",
+      "same_counts": true,
+      "old": {
+        "seconds": 25.605886811972596,
+        "expert_loads": 8911,
+        "pager_read_wait_seconds": 13.327043025754392,
+        "page_in_seconds": 18.128720529493876,
+        "wave_execution_seconds": 3.7419057244039142,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 17.842026049271226,
+        "expert_loads": 8911,
+        "pager_read_wait_seconds": 12.396241144277155,
+        "page_in_seconds": 13.587351398309693,
+        "wave_execution_seconds": 2.393028448525816,
+        "pager_buffered_reads": 0
+      }
+    }
+  ],
+  "s2": [
+    {
+      "item": "mtbench/0",
+      "fw": 114,
+      "tokens": 128,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "6d6a1250c4d65ecca669e0d629315ed6c5635c299c667ca6be69754d62143fda",
+      "same_counts": true,
+      "old": {
+        "seconds": 20.711256889626384,
+        "expert_loads": 5669,
+        "pager_read_wait_seconds": 8.914975239662454,
+        "page_in_seconds": 11.894553678110242,
+        "wave_execution_seconds": 5.399783969015582,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 13.706867209635675,
+        "expert_loads": 5669,
+        "pager_read_wait_seconds": 7.798338339198381,
+        "page_in_seconds": 8.662890979321674,
+        "wave_execution_seconds": 4.467180159121752,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/10",
+      "fw": 114,
+      "tokens": 125,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "e8cbc11b5e3e336feb176fe558a47986b56f7bcf4d7eb61d0f93c71af3ff3253",
+      "same_counts": true,
+      "old": {
+        "seconds": 17.177611845196225,
+        "expert_loads": 4072,
+        "pager_read_wait_seconds": 6.112966259242967,
+        "page_in_seconds": 8.379380634869449,
+        "wave_execution_seconds": 5.242943101900164,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 11.40161237725988,
+        "expert_loads": 4072,
+        "pager_read_wait_seconds": 5.693756965454668,
+        "page_in_seconds": 6.257024726364762,
+        "wave_execution_seconds": 4.320531935340725,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/20",
+      "fw": 19,
+      "tokens": 30,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "2baa3530359d43fa705098eae83543b4324319b3ea55fb5bb8af862e9054cdea",
+      "same_counts": true,
+      "old": {
+        "seconds": 4.874744067899883,
+        "expert_loads": 1684,
+        "pager_read_wait_seconds": 2.3168697234941646,
+        "page_in_seconds": 3.269739570096135,
+        "wave_execution_seconds": 0.9977371504469774,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 3.3061355422250926,
+        "expert_loads": 1684,
+        "pager_read_wait_seconds": 2.317847348516807,
+        "page_in_seconds": 2.501666083931923,
+        "wave_execution_seconds": 0.8146260484925005,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/30",
+      "fw": 39,
+      "tokens": 128,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "8e26255d65224f91a75754a41fc064067f89dd90ce64ecc4029944f610a5940c",
+      "same_counts": true,
+      "old": {
+        "seconds": 15.322200220893137,
+        "expert_loads": 6490,
+        "pager_read_wait_seconds": 7.9050203484948725,
+        "page_in_seconds": 11.573660687310621,
+        "wave_execution_seconds": 2.442652992126532,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 12.172313383081928,
+        "expert_loads": 6490,
+        "pager_read_wait_seconds": 8.066474741557613,
+        "page_in_seconds": 9.472852867096663,
+        "wave_execution_seconds": 2.1252326377274002,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/40",
+      "fw": 69,
+      "tokens": 128,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "8c29f14b36a26e9ef08797f1605dcc047be456d8f90dca503d67eaac1ffcb95b",
+      "same_counts": true,
+      "old": {
+        "seconds": 18.87081659550313,
+        "expert_loads": 6677,
+        "pager_read_wait_seconds": 8.976795572205447,
+        "page_in_seconds": 12.518313848297112,
+        "wave_execution_seconds": 3.669387007118203,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 13.596156576415524,
+        "expert_loads": 6677,
+        "pager_read_wait_seconds": 8.521201999858022,
+        "page_in_seconds": 9.82278383569792,
+        "wave_execution_seconds": 3.0282670084703716,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/51",
+      "fw": 6,
+      "tokens": 16,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "cae4e03d5b8c2fbabeab01174e024695e1a290312fd7798798a717cd09c25e3f",
+      "same_counts": true,
+      "old": {
+        "seconds": 2.3061129490379244,
+        "expert_loads": 988,
+        "pager_read_wait_seconds": 1.1290979530895129,
+        "page_in_seconds": 1.7300967271439731,
+        "wave_execution_seconds": 0.3602472000417765,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 1.695534577826038,
+        "expert_loads": 988,
+        "pager_read_wait_seconds": 1.340796887408942,
+        "page_in_seconds": 1.441614017356187,
+        "wave_execution_seconds": 0.2897253119163215,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/60",
+      "fw": 103,
+      "tokens": 128,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "a80f99ad7e9618222e81c38bc56a4dbc7dbbafa58b25285b5596fc9da2f8e84b",
+      "same_counts": true,
+      "old": {
+        "seconds": 18.694199731224217,
+        "expert_loads": 4999,
+        "pager_read_wait_seconds": 7.639268267550506,
+        "page_in_seconds": 10.400024885428138,
+        "wave_execution_seconds": 5.086554399531102,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 12.169985556742176,
+        "expert_loads": 4999,
+        "pager_read_wait_seconds": 6.976842393632978,
+        "page_in_seconds": 7.602419042494148,
+        "wave_execution_seconds": 4.193401758757653,
+        "pager_buffered_reads": 0
+      }
+    },
+    {
+      "item": "mtbench/70",
+      "fw": 108,
+      "tokens": 128,
+      "input_match": true,
+      "output_prefix": true,
+      "digest": "d2ae7919bde3d1150a737f61947cee0c35723236ea00b2d93a20a036c37f4214",
+      "same_counts": true,
+      "old": {
+        "seconds": 18.76916494499892,
+        "expert_loads": 5110,
+        "pager_read_wait_seconds": 7.774149061064236,
+        "page_in_seconds": 10.480006552650593,
+        "wave_execution_seconds": 5.232679905007826,
+        "pager_buffered_reads": 0
+      },
+      "g3": {
+        "seconds": 12.978723271284252,
+        "expert_loads": 5110,
+        "pager_read_wait_seconds": 6.9132566133048385,
+        "page_in_seconds": 7.772408894728869,
+        "wave_execution_seconds": 4.4325917122445535,
+        "pager_buffered_reads": 0
+      }
+    }
+  ]
+}

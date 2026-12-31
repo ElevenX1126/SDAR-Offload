@@ -1,0 +1,39 @@
+
+==================== AR FULL MT-BENCH 80 (Pure G3 vs 12/24, 12/29, D_allin) ====================
+  Integrity   : max_init_res=0.0000 | dev/app=1.000000 | buf=0 | prefill_gr=0/80
+  LocalMoE G3 : hot=1291322 cold=1291322 single=598678
+  0-ULP Parity: vs12/24 output_ids=80/80 step_loads=80/80 | vs12/29 output_ids=80/80 step_loads=80/80
+  12/24 Old BF16   | tok=39455 fw=39375 tpf=1.002 | dec= 4.705 tok/s e2e= 4.459 tok/s | ms/tok=212.55 ms/fw=212.98 | pi=152.81 (w=111.0 f=28.7 sb= 4.8 m=8.4) wv=30.0 oth= 30.2 | gr=    0 ef=39375 bw_pi=4.47 bw_w=6.16 ld/tok=77.47
+  12/29 A_base     | tok=39455 fw=39375 tpf=1.002 | dec= 6.506 tok/s e2e= 6.090 tok/s | ms/tok=153.70 ms/fw=154.01 | pi=113.03 (w=102.6 f= 3.1 sb= 6.6 m=0.7) wv=23.4 oth= 17.5 | gr=39375 ef=    0 bw_pi=6.04 bw_w=6.65 ld/tok=77.47
+  12/30 Pure G3    | tok=39455 fw=39375 tpf=1.002 | dec= 6.578 tok/s e2e= 6.151 tok/s | ms/tok=152.03 ms/fw=152.34 | pi=116.79 (w=104.8 f= 4.1 sb= 7.1 m=0.8) wv=19.1 oth= 16.4 | gr=39375 ef=    0 bw_pi=5.84 bw_w=6.51 ld/tok=77.47
+  12/30 D_allin    | tok=40429 fw=40349 tpf=1.002 | dec= 6.716 tok/s e2e= 6.279 tok/s | ms/tok=148.90 ms/fw=149.19 | pi=117.08 (w=104.6 f= 4.4 sb= 7.2 m=0.9) wv=17.4 oth= 14.7 | gr=40349 ef=    0 bw_pi=5.83 bw_w=6.53 ld/tok=77.55
+  G3 vs 12/24 : decode +39.81% (1.398x), e2e +37.95% (1.380x), ms/fw -60.64 ms
+  G3 vs 12/29 : decode +1.10% (1.011x), e2e +0.99% (1.010x), ms/fw -1.67 ms | wv+oth: 41.0->35.5 (-5.4 ms)
+
+==================== S2 FULL MT-BENCH 80 (Pure G3 vs 12/24, 12/29, D_allin) ====================
+  Integrity   : max_init_res=0.0000 | dev/app=1.000055 | buf=0 | prefill_gr=0/80
+  LocalMoE G3 : hot=307001 cold=307001 single=252742
+  0-ULP Parity: vs12/24 output_ids=80/80 step_loads=80/80 | vs12/29 output_ids=80/80 step_loads=80/80
+  12/24 Old BF16   | tok=18119 fw=11744 tpf=1.543 | dec= 7.138 tok/s e2e= 6.084 tok/s | ms/tok=140.09 ms/fw=216.13 | pi=134.43 (w= 97.1 f=25.6 sb= 4.2 m=7.6) wv=50.7 oth= 31.0 | gr=    0 ef=11744 bw_pi=4.50 bw_w=6.24 ld/tok=44.59
+  12/29 A_base     | tok=18119 fw=11744 tpf=1.543 | dec=10.203 tok/s e2e= 8.327 tok/s | ms/tok= 98.01 ms/fw=151.22 | pi= 99.75 (w= 90.7 f= 2.5 sb= 5.9 m=0.6) wv=45.9 oth=  5.5 | gr= 7239 ef= 4505 bw_pi=6.06 bw_w=6.66 ld/tok=44.59
+  12/30 Pure G3    | tok=18119 fw=11744 tpf=1.543 | dec=10.285 tok/s e2e= 8.372 tok/s | ms/tok= 97.23 ms/fw=150.01 | pi=103.34 (w= 93.4 f= 2.9 sb= 6.4 m=0.6) wv=42.4 oth=  4.3 | gr= 7239 ef= 4505 bw_pi=5.85 bw_w=6.48 ld/tok=44.59
+  12/30 D_allin    | tok=17854 fw=11291 tpf=1.581 | dec=10.556 tok/s e2e= 8.539 tok/s | ms/tok= 94.74 ms/fw=149.80 | pi=106.01 (w= 96.5 f= 2.7 sb= 6.2 m=0.6) wv=40.1 oth=  3.7 | gr= 6853 ef= 4438 bw_pi=5.85 bw_w=6.43 ld/tok=44.65
+  G3 vs 12/24 : decode +44.08% (1.441x), e2e +37.60% (1.376x), ms/fw -66.12 ms
+  G3 vs 12/29 : decode +0.80% (1.008x), e2e +0.54% (1.005x), ms/fw -1.21 ms | wv+oth: 51.5->46.7 (-4.8 ms)
+
+==================== S2 / AR RATIO (FULL 80 ITEMS) ====================
+  12/24 Old BF16  : decode 7.138 / 4.705 = 1.517x (+51.72%) | e2e 6.084 / 4.459 = 1.365x
+  12/29 A_base    : decode 10.203 / 6.506 = 1.568x (+56.81%) | e2e 8.327 / 6.090 = 1.367x
+  12/30 Pure G3   : decode 10.285 / 6.578 = 1.564x (+56.36%) | e2e 8.372 / 6.151 = 1.361x
+  12/30 D_allin   : decode 10.556 / 6.716 = 1.572x (+57.17%) | e2e 8.539 / 6.279 = 1.360x
+
+==================== BY 8 MT-BENCH CATEGORIES (10 items each) ====================
+  Category     | AR 12/24  AR 12/29  AR G3   (vs29) | S2 12/24  S2 12/29  S2 G3   (vs29) | S2/AR G3
+  writing      |    6.062     8.439   8.564 ( +1.5%) |    8.020    11.589  11.852 ( +2.3%) |   1.384x
+  roleplay     |    5.296     7.398   7.495 ( +1.3%) |    6.720     9.776   9.892 ( +1.2%) |   1.320x
+  reasoning    |    4.293     5.838   5.928 ( +1.5%) |    6.127     8.896   9.086 ( +2.1%) |   1.533x
+  math         |    3.510     4.870   4.928 ( +1.2%) |    6.674     9.077   8.984 ( -1.0%) |   1.823x
+  coding       |    4.082     5.639   5.675 ( +0.6%) |    7.062    10.058  10.076 ( +0.2%) |   1.776x
+  extraction   |    3.955     5.437   5.520 ( +1.5%) |    8.019    11.637  11.541 ( -0.8%) |   2.091x
+  stem         |    4.820     6.698   6.753 ( +0.8%) |    7.100    10.287  10.476 ( +1.8%) |   1.551x
+  humanities   |    5.270     7.259   7.352 ( +1.3%) |    7.123    10.322  10.507 ( +1.8%) |   1.429x

@@ -1,0 +1,8 @@
+# `legacy/` — 早期基线补丁与负结果索引
+
+本目录用于保留项目演进早期的参考基线与研究试错档案，日常部署与复现请直接使用根目录的 [`engine/`](../engine/README.md)（Pure G3 终版）。
+
+## 内容
+
+- [`sglang-0.5.23-v1/`](sglang-0.5.23-v1/)：早期 v1 统一 $\lambda$ 阶段针对官方 `sglang==0.5.23` 的 19 文件补丁包、源码副本、`apply_overlay.sh` 与 `SHA256SUMS`（供历史比对，不含后续 Phase-Aware 非对称 $\lambda$ 与 Pure G3 共同基座优化）。
+- [`experimental_notes.md`](experimental_notes.md)：早期探索负结果汇总（KV 压缩、投机/树解码、静态热点锁槽、早期块大小与阈值排查等），与完整报告第 9 章相互印证。

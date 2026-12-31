@@ -1,0 +1,106 @@
+"""Router-logits capture for the SDAR b4 route trace (applies on top of route-trace.patch).
+
+Captures the full router logits [T, E] per (layer, forward) alongside the existing
+topk_ids, so the offline analysis can compute the rank-k margin and simulate the
+edgemoe boundary_swap substitution (which needs the 9th expert's score and the
+resident candidates' scores).
+
+Data flow (within one MoE layer's forward, eager path):
+  1. model forward:  router_logits = self.gate(hidden_states)   -> note_logits(logits)
+  2. model forward:  topk_weights, topk_ids = topk(router_logits)
+  3. executor:       EagerExecutor._run -> note_route(...)      -> pops the pending logits
+
+Logits are stored as fp16 in a separate .npy file (one per request) to keep the
+JSONL record small; each route dict carries `logits_row` (index into that file).
+
+Two hunks:
+  A. sglang/srt/layers/moe/paged_experts/ssd_benchmark.py  (pending buffer + dump)
+  B. sglang/srt/models/sdar_moe.py  (call note_logits after the gate; locate the
+     exact `router_logits = self.gate(hidden_states)` line in your tree first)
+
+Apply with:  git apply route-logits.patch   (or patch -p1)
+"""
+
+# --------------------------------------------------------------------------
+# Hunk A: ssd_benchmark.py
+# --------------------------------------------------------------------------
+diff --git a/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py b/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py
+--- a/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py
++++ b/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py
+@@
+ _batch_metrics = None
+ _policies = []
+ _request_id = None
+ _device_stat = None
++_pending_logits = None
+@@
+ class BatchMetrics:
+     def __init__(self):
+@@
+         if os.environ.get("SDAR_TRACE_ROUTES") == "1":
+             self.routes = []
++            self.route_logits = []
+@@
+ def note_fused_pair():
+     if _batch_metrics is not None:
+         _batch_metrics.fused_pairs += 1
++
++
++def note_logits(logits):
++    """Record the full router logits [T, E] of the current MoE layer.
+
++    Called from the model forward right after ``router_logits = self.gate(...)``
++    and before the top-k selection.  The executor's ``note_route`` pops it in the
++    same layer's forward, so a single pending slot is enough.
++    """
++    global _pending_logits
++    if _batch_metrics is not None and hasattr(_batch_metrics, "route_logits"):
++        _pending_logits = logits.detach().clone()
+@@
+ def note_route(
+@@
+         if route_trace_enabled():
+             _batch_metrics.routes.append(
+                 {
+@@
+                 }
+             )
++            _batch_metrics.route_logits.append(_pending_logits)
++            _pending_logits = None
+@@
+         if hasattr(metrics, "routes"):
+             # The model forward is complete, so this does not add a per-layer sync.
+             for route in metrics.routes:
+                 route["topk_ids"] = route["topk_ids"].cpu().tolist()
++        if hasattr(metrics, "route_logits") and metrics.route_logits:
++            # stack [num_routes, T, E] fp16 and persist to a sibling .npy
++            import numpy as np
++
++            stacked = np.stack(
++                [t.cpu().to(torch.float16).numpy() for t in metrics.route_logits]
++            )
++            logits_path = os.environ["EXPERT_BENCH_STEPS"] + ".logits.npy"
++            if os.path.exists(logits_path):
++                prior = np.load(logits_path)
++                start = prior.shape[0]
++                np.save(logits_path, np.concatenate([prior, stacked]))
++            else:
++                start = 0
++                np.save(logits_path, stacked)
++            for i, route in enumerate(metrics.routes):
++                route["logits_row"] = start + i
++                route["logits_shape"] = list(stacked.shape[1:])
++            del metrics.route_logits
+
+# --------------------------------------------------------------------------
+# Hunk B: model forward (sdar_moe.py) — locate the exact gate call first.
+# --------------------------------------------------------------------------
+diff --git a/sglang/srt/models/sdar_moe.py b/sglang/srt/models/sdar_moe.py
+--- a/sglang/srt/models/sdar_moe.py
++++ b/sglang/srt/models/sdar_moe.py
+@@
+-        router_logits = self.gate(hidden_states)
++        router_logits = self.gate(hidden_states)
++        from sglang.srt.layers.moe.paged_experts import ssd_benchmark
++
++        ssd_benchmark.note_logits(router_logits)

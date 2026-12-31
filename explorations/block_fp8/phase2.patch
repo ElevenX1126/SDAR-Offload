@@ -1,0 +1,344 @@
+--- a/sglang/srt/layers/moe/paged_experts/method.py
++++ b/sglang/srt/layers/moe/paged_experts/method.py
+@@ -12,6 +12,7 @@
+     FORMATS,
+     ExpertFormat,
+     UnquantizedFormat,
++    Fp8BlockFormat,
+     after_loading,
+     expert_params,
+     format_for,
+@@ -158,15 +159,23 @@
+         self.contract = contract_for(self.runner)
+         self.routed_scaling_factor = moe_runner_config.routed_scaling_factor or 1.0
+         if ssd_experts_enabled():
+-            if (
+-                self.graphs
+-                or self.contract.repacks
+-                or not isinstance(self.format, UnquantizedFormat)
+-                or set(self.checkpoint_params) != {"w13_weight", "w2_weight"}
+-                or layer.w13_weight.dtype != torch.bfloat16
+-                or get_exec().moe.moe_runner_backend != "triton"
+-            ):
+-                raise RuntimeError("SSD expert paging requires eager, unquantized BF16 Triton MoE")
++            bf16 = (
++                isinstance(self.format, UnquantizedFormat)
++                and set(self.checkpoint_params) == {"w13_weight", "w2_weight"}
++                and layer.w13_weight.dtype == layer.w2_weight.dtype == torch.bfloat16
++            )
++            block_fp8 = (
++                isinstance(self.format, Fp8BlockFormat)
++                and self.base_method.quant_config.weight_block_size == [128, 128]
++                and self.base_method.quant_config.activation_scheme == "dynamic"
++                and layer.w13_weight.dtype == torch.float8_e4m3fn
++                and set(self.checkpoint_params) == {
++                    "w13_weight", "w2_weight", "w13_weight_scale_inv", "w2_weight_scale_inv"
++                }
++            )
++            if (self.graphs or self.contract.repacks or not (bf16 or block_fp8)
++                    or get_exec().moe.moe_runner_backend != "triton"):
++                raise RuntimeError("SSD experts require eager Triton BF16 or dynamic block-128 E4M3")
+             self.store = SSDExpertStore(
+                 get_model().model_path, layer, self.num_experts, self.num_resident
+             )
+@@ -186,6 +195,10 @@
+     def process_weights_after_loading(self, layer):
+         if isinstance(self.store, SSDExpertStore):
+             self.base_method.process_weights_after_loading(layer)
++            if self.store.packed is not None:
++                from .fp8_layout import validate_slots
++                validate_slots(layer, self.num_resident, expert_params(layer, self.num_resident),
++                               self.store.packed.spec)
+             # The eager LRU expects every slot to have an eviction key. Use keys
+             # outside the router's expert ID range until a slot has been loaded.
+             self.policy.resident = OrderedDict(
+--- a/sglang/srt/layers/moe/paged_experts/ssd_store.py
++++ b/sglang/srt/layers/moe/paged_experts/ssd_store.py
+@@ -12,6 +12,7 @@
+ from safetensors import safe_open
+ 
+ from sglang.srt.layers.moe.paged_experts import dio
++from .fp8_layout import PackedRows
+ 
+ 
+ logger = logging.getLogger(__name__)
+@@ -30,7 +31,7 @@
+     for shard in shards:
+         with safe_open(shard, framework="pt", device="cpu") as source:
+             for name in sorted(source.keys()):
+-                if EXPERT_TENSOR.fullmatch(name):
++                if EXPERT_TENSOR.fullmatch(name.removesuffix("_scale_inv")):
+                     omitted += 1
+                     continue
+                 # Stage this tensor in ordinary RAM before the CUDA weight loader.
+@@ -72,23 +73,47 @@
+ 
+ 
+ class SSDExpertStore:
+-    """Fill SGLang's caller-provided slots, one BF16 projection at a time."""
++    """Fill SGLang's caller-provided slots, from BF16 projections or packed E4M3 experts."""
+ 
+     PROJECTIONS = (("gate", "w13_weight", "w1"), ("up", "w13_weight", "w3"), ("down", "w2_weight", "w2"))
+ 
+     def __init__(self, model_dir, layer, num_experts, slots):
+-        index = expert_index(model_dir)
+-        self.rows = tuple(
+-            tuple(index[layer.layer_id, expert, projection] for projection, _, _ in self.PROJECTIONS)
+-            for expert in range(num_experts)
+-        )
++        self.packed = None
++        if layer.w13_weight.dtype == torch.float8_e4m3fn:
++            self.packed = PackedRows(model_dir, layer, num_experts, slots)
++            dio.note_shard(self.packed.path, (), self.packed.spec.size)
++        else:
++            index = expert_index(model_dir)
++            self.rows = tuple(
++                tuple(index[layer.layer_id, expert, projection] for projection, _, _ in self.PROJECTIONS)
++                for expert in range(num_experts)
++            )
+         self.layer_id = layer.layer_id
+         self.slots = slots
+         self.loads = 0
+         self.bytes_read = 0
+         logger.info("SSD expert paging allocated layer=%d slots=%d", self.layer_id, self.slots)
+ 
++    def _fill_packed(self, layer, entry, view):
++        self.packed.fill(layer, entry, view)
++        self.bytes_read += self.packed.spec.row
++        self.loads += 1
++
+     def page_in(self, layer, loads):
++        if self.packed is not None:
++            for entry in self.packed.entries(loads):
++                path, offset, size, _ = entry[-1]
++                if dio.enabled():
++                    if dio.window(path, offset, size) != (offset, size, 0):
++                        raise OSError("Expected an aligned O_DIRECT FP8 expert")
++                    view = dio.read(path, offset, size)
++                    if view is None:
++                        raise OSError("O_DIRECT FP8 expert read failed")
++                else:
++                    with path.open("rb") as shard:
++                        view = bytearray(os.pread(shard.fileno(), size, offset))
++                self._fill_packed(layer, entry, view)
++            return
+         for expert, slot in loads:
+             for (_, parameter_name, shard_id), location in zip(self.PROJECTIONS, self.rows[expert]):
+                 path, offset, size, shape = location
+--- a/parallel_store.py
++++ b/parallel_store.py
+@@ -47,6 +47,8 @@
+     def _submit(self, entry, buffer):
+         path, offset, size, _ = entry[-1]
+         span = dio.window(path, offset, size)
++        if len(entry) == 3 and dio.enabled() and span != (offset, size, 0):
++            raise OSError("Expected an aligned O_DIRECT FP8 expert")
+         if span is not None:
+             start, length, residue = span
+             fd = dio.fd(path)
+@@ -120,7 +122,8 @@
+     def __init__(self, model_dir, layer, num_experts, slots):
+         super().__init__(model_dir, layer, num_experts, slots)
+         self.reader = reader()
+-        self.largest_projection = max(location[2] for row in self.rows for location in row)
++        self.largest_projection = (self.packed.spec.row if self.packed is not None
++                                   else max(location[2] for row in self.rows for location in row))
+ 
+     def page_in(self, layer, loads):
+         if loads:
+@@ -128,6 +131,10 @@
+             self.wait_and_fill(layer, loads, batch)
+ 
+     def submit_loads(self, loads, *, queue_all=False):
++        if self.packed is not None:
++            if queue_all:
++                raise RuntimeError("Packed FP8 requires the bounded baseline reader")
++            return self.reader.submit(self.packed.entries(loads), self.largest_projection)
+         projections = (
+             (slot, parameter, shard, location)
+             for expert, slot in loads
+@@ -136,6 +143,9 @@
+         return self.reader.submit(projections, self.largest_projection, queue_all=queue_all)
+ 
+     def wait_and_fill(self, layer, loads, batch):
++        if self.packed is not None:
++            self.reader.wait_and_fill(batch, lambda entry, view: self._fill_packed(layer, entry, view))
++            return
+         def fill(entry, destination):
+             slot, parameter, shard, (_, _, size, shape) = entry
+             weight = torch.frombuffer(destination, dtype=torch.bfloat16).reshape(shape)
+--- a/pager_timing.py
++++ b/pager_timing.py
+@@ -66,6 +66,20 @@
+ 
+     ssd_benchmark.BatchMetrics.__init__ = init
+     FusedMoE._weight_loader_impl = fill
++    # Count one fused FP8 slot fill per expert, including both scale slices.
++    packed_fill = ssd_store.SSDExpertStore._fill_packed
++
++    @wraps(packed_fill)
++    def timed_packed(store, *args, **kwargs):
++        metrics = ssd_benchmark._batch_metrics
++        started = perf_counter()
++        result = packed_fill(store, *args, **kwargs)
++        if metrics is not None:
++            metrics.pager_slot_fill_host_seconds += perf_counter() - started
++            metrics.pager_slot_fill_calls += 1
++        return result
++
++    ssd_store.SSDExpertStore._fill_packed = timed_packed
+     ssd_store.os = SimpleNamespace(environ=os.environ, pread=record_read(os.pread))
+     ssd_store.bytearray = buffer
+     if depth == 0:
+--- /dev/null
++++ b/sglang/srt/layers/moe/paged_experts/fp8_layout.py
+@@ -0,0 +1,149 @@
++"""Shared read-only metadata for packed E4M3FN experts. No SGLang dependency."""
++import hashlib
++import json
++import os
++from dataclasses import dataclass
++from functools import lru_cache
++from pathlib import Path
++
++import torch
++from safetensors.torch import load_file
++
++SCHEMA = "sdar-experts-fp8-b128-v1"
++INDEX = "model.safetensors.index.json"
++WEIGHTS = "experts.bin"
++SCALES = "scales.safetensors"
++CONFIG = "config.json"
++PROJECTIONS = ("gate", "up", "down")
++FP8 = torch.float8_e4m3fn
++
++
++def sha(path):
++    with open(path, "rb") as stream:
++        return hashlib.file_digest(stream, "sha256").hexdigest()
++
++
++def require(condition, message):
++    if not condition:
++        raise ValueError(message)
++
++
++def file_stamp(path):
++    stat = path.stat()
++    return [stat.st_size, stat.st_mtime_ns]
++
++
++@dataclass(frozen=True)
++class Layout:
++    layers: int
++    experts: int
++    hidden: int
++    intermediate: int
++
++    @classmethod
++    def read(cls, model):
++        config = json.loads((model / CONFIG).read_text())
++        q = config["quantization_config"]
++        require(q.get("quant_method") == "fp8" and q.get("weight_block_size") == [128, 128]
++                and q.get("fmt") == "e4m3" and q.get("activation_scheme") == "dynamic",
++                "Expected dynamic 128x128 block E4M3")
++        spec = cls(*(config[k] for k in ("num_hidden_layers", "num_experts", "hidden_size",
++                                         "moe_intermediate_size")))
++        require(min(vars(spec).values()) > 0 and not (spec.hidden % 128 or spec.intermediate % 128),
++                "Invalid expert geometry")
++        return spec
++
++    @property
++    def row(self):
++        return self.hidden * self.intermediate * 3
++
++    @property
++    def size(self):
++        return self.row * self.layers * self.experts
++
++    def offset(self, layer, expert):
++        return (layer * self.experts + expert) * self.row
++
++    def shapes(self):
++        h, n = self.hidden, self.intermediate
++        return {"w13_weight": (2*n, h), "w2_weight": (h, n),
++                "w13_weight_scale_inv": (2*n//128, h//128),
++                "w2_weight_scale_inv": (h//128, n//128)}
++
++    def scales(self):
++        return {name: (self.layers, self.experts, *shape)
++                for name, shape in self.shapes().items() if name.endswith("_scale_inv")}
++
++
++def validate_slots(layer, slots, names, spec):
++    shapes = spec.shapes()
++    require(set(names) == shapes.keys(), f"Unexpected FP8 parameters: {names}")
++    for name, shape in shapes.items():
++        tensor = getattr(layer, name)
++        dtype = torch.float32 if name.endswith("_scale_inv") else FP8
++        require(tensor.dtype == dtype and tuple(tensor.shape) == (slots, *shape)
++                and tensor.device == layer.w13_weight.device and tensor.is_contiguous(),
++                f"Unsupported FP8 slot layout: {name} {tensor.dtype} {tuple(tensor.shape)}")
++
++
++@lru_cache(maxsize=2)
++def load_pack(model, directory, device):
++    """Read the small scale table once. Never stream all payloads at startup."""
++    m = json.loads((directory / "manifest.json").read_text())
++    spec = Layout.read(model)
++    require(m["schema"] == SCHEMA and m["layout"] == vars(spec)
++            and m["order"] == list(PROJECTIONS) and m["row_bytes"] == spec.row
++            and m["model"] == str(model), "FP8 pack does not belong to this model")
++    for name in [INDEX, CONFIG]:
++        require(sha(model/name) == m["source_sha256"][name], f"Changed {name}")
++    files = set(json.loads((model / INDEX).read_text())["weight_map"].values())
++    require(files == m["source_stamps"].keys(), "Incomplete FP8 source file list")
++    for name in files:
++        require(file_stamp(model/name) == m["source_stamps"][name], f"Stale FP8 pack: {name}")
++    binary = directory / WEIGHTS
++    require(binary.stat().st_size == spec.size and file_stamp(binary) == m["packed_stamp"],
++            "Truncated or stale packed weights")
++    require(sha(directory / SCALES) == m["scales_sha256"], "Wrong FP8 scale table")
++    tables = load_file(directory / SCALES, device="cpu")
++    require(tables.keys() == spec.scales().keys(), "Missing scale table")
++    for name, shape in spec.scales().items():
++        tensor = tables[name]
++        require(tensor.dtype == torch.float32 and tuple(tensor.shape) == shape
++                and bool(torch.isfinite(tensor).all()) and bool((tensor > 0).all()),
++                f"Invalid {name}")
++    return spec, binary, {name: value.to(device) for name, value in tables.items()}
++
++
++class PackedRows:
++    def __init__(self, model_dir, layer, experts, slots):
++        model = Path(model_dir).resolve()
++        root = os.environ.get("SDAR_FP8_PACK_ROOT")
++        require(root, "Set SDAR_FP8_PACK_ROOT to the directory containing both packs")
++        spec, self.path, tables = load_pack(model, Path(root).resolve()/model.name,
++                                            layer.w13_weight.device)
++        self.layer = layer.layer_id
++        require(0 <= self.layer < spec.layers and experts == spec.experts, "Wrong layer or expert count")
++        validate_slots(layer, slots, spec.shapes(), spec)
++        self.scales = {name: tensor[self.layer] for name, tensor in tables.items()}
++        self.spec, self.slots = spec, slots
++        self.locations = tuple((self.path, spec.offset(self.layer, e), spec.row, None)
++                               for e in range(experts))
++
++    def entries(self, loads):
++        for expert, slot in loads:
++            require(0 <= slot < self.slots and 0 <= expert < self.spec.experts, "Invalid expert or slot")
++            yield slot, expert, self.locations[expert]
++
++    @torch.no_grad()
++    def fill(self, layer, entry, view):
++        slot, expert, _ = entry
++        spec = self.spec
++        require(len(view) == spec.row and self.layer == layer.layer_id, "Bad expert buffer or layer")
++        # Keep the caller's mmap alive until both blocking H2D copies complete.
++        raw = torch.frombuffer(view, dtype=torch.uint8).view(FP8)
++        split = spec.row * 2 // 3
++        layer.w13_weight[slot].copy_(raw[:split].view(2*spec.intermediate, spec.hidden))
++        layer.w2_weight[slot].copy_(raw[split:].view(spec.hidden, spec.intermediate))
++        # Same CUDA stream as the subsequent GEMM. Both use the original, global id.
++        for name, table in self.scales.items():
++            getattr(layer, name)[slot].copy_(table[expert])

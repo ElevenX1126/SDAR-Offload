@@ -1,0 +1,44 @@
+{
+  "source_commit": "4c2749ba103448f45520e8411533710a1e66574d",
+  "source": "assets/table1.png",
+  "verified_by": "visual inspection",
+  "unit": "percent",
+  "benchmarks": [
+    "MMLU",
+    "GSM8K",
+    "Math500",
+    "MathBench",
+    "HumanEval",
+    "MBPP",
+    "IFEval"
+  ],
+  "rows": {
+    "Qwen3-30B-AR-SFT": [
+      82.2,
+      92.7,
+      76.8,
+      78.4,
+      84.8,
+      75.1,
+      57.7
+    ],
+    "Qwen3-30B-Base": [
+      81.4,
+      91.8,
+      59.0,
+      null,
+      null,
+      74.4,
+      null
+    ],
+    "SDAR-30B-A3B-Chat": [
+      82.8,
+      91.4,
+      77.8,
+      79.3,
+      87.2,
+      71.6,
+      60.6
+    ]
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "machine": "spark16 (spark-gb10, NVIDIA GB10, 121 GiB unified memory, 3.6T NVMe)",
+  "run_dir": "/path/to/sdar-workspace/runs/mtbench80-s2-ar-20261224",
+  "date": "2026-12-24",
+  "config": {
+    "slots_per_layer": 32,
+    "o_direct": true,
+    "read_depth": 4,
+    "hit_first_mode": "baseline",
+    "s2_routing": {
+      "threshold": 0.85,
+      "lam_t8": 0.007,
+      "lam_t4": 0.018,
+      "commit_weight": 1.0,
+      "layer_lambda_scale": ""
+    }
+  },
+  "s2": {
+    "n": 80,
+    "toks": 18119,
+    "hit_cap": 0,
+    "wall_s": 2978.02,
+    "pre_s": 426.31,
+    "dec_s": 2538.23,
+    "pi_s": 1578.73,
+    "wait_s": 1140.17,
+    "fill_s": 300.1,
+    "wave_s": 595.99,
+    "dec_fw": 11744,
+    "tpf": 1.543,
+    "dec_tps": 7.138,
+    "e2e_tps": 6.084,
+    "dec_loads": 807968,
+    "loads_per_tok": 44.59,
+    "loads_per_layer": 1.433,
+    "dec_dev_gib": 7110.5,
+    "dec_app_gib": 7110.5,
+    "dev_over_app": 1.0
+  },
+  "ar": {
+    "n": 80,
+    "toks": 39455,
+    "hit_cap": 12,
+    "wall_s": 8849.21,
+    "pre_s": 434.31,
+    "dec_s": 8385.98,
+    "pi_s": 6016.74,
+    "wait_s": 4369.11,
+    "fill_s": 1129.06,
+    "wave_s": 1180.61,
+    "dec_fw": 39375,
+    "tpf": 1.002,
+    "dec_tps": 4.705,
+    "e2e_tps": 4.459,
+    "dec_loads": 3056386,
+    "loads_per_tok": 77.47,
+    "loads_per_layer": 1.617,
+    "dec_dev_gib": 26897.7,
+    "dec_app_gib": 26897.7,
+    "dev_over_app": 1.0
+  },
+  "paired_same_machine": {
+    "dec_speedup_x": 1.5171,
+    "dec_speedup_pct": 51.7,
+    "dec_latency_reduction_pct": 34.1,
+    "e2e_speedup_x": 1.3644,
+    "e2e_speedup_pct": 36.4,
+    "item_ratio_median": 1.418,
+    "item_ratio_p25": 1.228,
+    "item_ratio_p75": 1.783,
+    "loads_per_tok_reduction_pct": 42.4
+  }
+}

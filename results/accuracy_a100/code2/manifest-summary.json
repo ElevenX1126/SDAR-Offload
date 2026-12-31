@@ -1,0 +1,18 @@
+{
+  "counts": {
+    "humaneval": 164,
+    "mbpp": 257
+  },
+  "total": 421,
+  "longest_input_tokens": {
+    "humaneval": 425,
+    "mbpp": 888
+  },
+  "rendered_input_ids_differing_from_lmdeploy_archive": {
+    "humaneval": 164,
+    "mbpp": 257
+  },
+  "manifest_sha256": "1ba550f4e5c435302b48a24d8a0c9d524b844f36481045f3364dcdc0ac08ed32",
+  "workers": 3,
+  "unchanged_pilot_items": 48
+}

@@ -1,0 +1,419 @@
+{
+  "gsm8k/1077": {
+    "benchmark": "gsm8k",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/110": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": {
+      "period_tokens": 14,
+      "suffix_tokens": 3445
+    }
+  },
+  "math_prm800k_500/392": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/425": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/167": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/266": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/334": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": {
+      "period_tokens": 31,
+      "suffix_tokens": 4079
+    }
+  },
+  "IFEval/446": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/173": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/194": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/309": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/352": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/421": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/445": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/31": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/231": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/429": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": {
+      "period_tokens": 5,
+      "suffix_tokens": 4030
+    }
+  },
+  "gsm8k/923": {
+    "benchmark": "gsm8k",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/245": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": {
+      "period_tokens": 40,
+      "suffix_tokens": 3776
+    }
+  },
+  "math_prm800k_500/419": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": {
+      "period_tokens": 23,
+      "suffix_tokens": 3526
+    }
+  },
+  "IFEval/22": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": {
+      "period_tokens": 1,
+      "suffix_tokens": 4025
+    }
+  },
+  "IFEval/223": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": {
+      "period_tokens": 35,
+      "suffix_tokens": 4096
+    }
+  },
+  "IFEval/280": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/370": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/436": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/487": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": {
+      "period_tokens": 20,
+      "suffix_tokens": 3749
+    }
+  },
+  "IFEval/508": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": {
+      "period_tokens": 8,
+      "suffix_tokens": 3871
+    }
+  },
+  "gsm8k/107": {
+    "benchmark": "gsm8k",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/108": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/246": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/372": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/414": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/443": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/495": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "gsm8k/958": {
+    "benchmark": "gsm8k",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "math_prm800k_500/96": {
+    "benchmark": "math500",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/18": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/235": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/322": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/393": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": {
+      "period_tokens": 46,
+      "suffix_tokens": 1956
+    }
+  },
+  "IFEval/407": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/437": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  },
+  "IFEval/460": {
+    "benchmark": "ifeval",
+    "tokens": 4096,
+    "finish_reason": {
+      "type": "length",
+      "length": 4096
+    },
+    "repeated_suffix": null
+  }
+}

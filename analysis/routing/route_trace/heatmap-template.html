@@ -1,0 +1,150 @@
+<section id="sdar-expert-trace">
+  <h2>SDAR b4 专家访问热图</h2>
+  <div class="viz-controls">
+    <label class="form-label">题目
+      <select class="form-select" data-item>
+        <option value="gsm8k/181">GSM8K 181</option>
+        <option value="IFEval/122">IFEval 122</option>
+        <option value="math_prm800k_500/74">Math500 74</option>
+      </select>
+    </label>
+    <label class="form-label">KV fusion
+      <select class="form-select" data-variant><option value="fused">开启</option><option value="unfused">关闭</option></select>
+    </label>
+    <label class="form-label">颜色表示
+      <select class="form-select" data-metric><option value="loads">专家换入数</option><option value="requests">访问的不同专家数</option></select>
+    </label>
+  </div>
+  <div class="viz-row text-small" data-legend></div>
+  <canvas role="img" aria-label="解码前向按时间从左至右排列，纵轴为模型层。颜色越深，选中指标数值越大。" data-map></canvas>
+  <div class="viz-controls">
+    <label class="form-label">前向 <output class="tabular-nums" data-forward-value></output>
+      <input class="form-range" type="range" min="1" max="1" value="1" data-forward>
+    </label>
+    <label class="form-label">层 <output class="tabular-nums" data-layer-value></output>
+      <input class="form-range" type="range" min="0" max="47" value="0" data-layer>
+    </label>
+  </div>
+  <p class="tabular-nums" aria-live="polite" data-detail></p>
+  <script type="application/json" data-payload>__TRACE_DATA__</script>
+</section>
+<style>
+  #sdar-expert-trace { display: grid; gap: calc(var(--font-size-base, 14px) * .65); min-width: 0; }
+  #sdar-expert-trace canvas { display: block; width: 100%; height: 272px; }
+  #sdar-expert-trace .swatch { display: inline-block; width: .8em; height: .8em; vertical-align: baseline; margin-inline-end: 0.35em; background: var(--viz-series-1, var(--primary)); }
+  #sdar-expert-trace .fused { background: var(--viz-series-2, var(--orange)); }
+</style>
+<script>
+(() => {
+  const root = document.getElementById('sdar-expert-trace');
+  const read = (key) => root.querySelector(`[data-${key}]`);
+  const data = JSON.parse(read('payload').textContent);
+  const canvas = read('map');
+  const plot = canvas.getContext('2d');
+  const controls = Object.fromEntries(['item', 'variant', 'metric', 'forward', 'layer'].map(key => [key, read(key)]));
+  const layers = 48;
+  const labels = { fused: '融合：上一块提交 + 当前块首次去噪', denoise: '去噪', commit: '单独提交 KV' };
+  const geometry = { left: 37, right: 14, top: 23, bottom: 34 };
+  let active, grid, peak, width, height;
+
+  function refresh(reset) {
+    active = data[controls.variant.value][controls.item.value];
+    grid = Uint8Array.from(atob(active[controls.metric.value]), c => c.charCodeAt(0));
+    controls.forward.max = active.forwards.length;
+    if (reset) controls.forward.value = Math.max(1, active.forwards.findIndex(x => x[0] === 'fused' || x[0] === 'commit') + 1);
+    peak = controls.metric.value === 'loads' ? 32 : 64;
+    const boundary = controls.variant.value === 'fused' ? '融合前向' : '单独提交 KV';
+    read('legend').innerHTML = `<span><i class="swatch" style="opacity:.3" aria-hidden="true"></i><i class="swatch" style="opacity:.6" aria-hidden="true"></i><i class="swatch" aria-hidden="true"></i>0 → ${peak}（含以上）</span><span><i class="swatch fused" aria-hidden="true"></i>${boundary}</span>`;
+    display();
+  }
+
+  function display() {
+    const forward = Number(controls.forward.value) - 1;
+    const layer = Number(controls.layer.value);
+    const [kind, block, iteration, masks, loads, requests] = active.forwards[forward];
+    const cell = forward * layers + layer;
+    const count = (key) => key === controls.metric.value ? grid[cell] : atob(active[key]).charCodeAt(cell);
+    read('forward-value').value = `${forward + 1} / ${active.forwards.length}`;
+    read('layer-value').value = String(layer);
+    const step = kind === 'commit' ? `块 ${block}` : `块 ${block} · 去噪第 ${iteration} 轮`;
+    const maskLabel = masks === null || kind === 'commit' ? '' : ` · 轮前 ${masks} 个 mask`;
+    read('detail').textContent = `第 ${forward + 1} 次前向 · ${step} · ${labels[kind]}${maskLabel}。第 ${layer} 层访问 ${count('requests')}、换入 ${count('loads')}；整次前向访问 ${requests}、换入 ${loads}。该题共输出 ${active.tokens} token。`;
+    draw(forward, layer);
+  }
+
+  function draw(forward, layer) {
+    const size = canvas.getBoundingClientRect();
+    if (size.width < 60 || size.height < 60) return;
+    const scale = window.devicePixelRatio || 1;
+    canvas.width = Math.round(size.width * scale);
+    canvas.height = Math.round(size.height * scale);
+    plot.setTransform(scale, 0, 0, scale, 0, 0);
+    const style = getComputedStyle(root);
+    const color = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
+    const fg = color('--foreground', style.color);
+    const series = color('--viz-series-1', color('--primary', fg));
+    const accent = color('--viz-series-2', color('--orange', fg));
+    const paper = color('--muted', color('--background', fg));
+    const {left, right, top, bottom} = geometry;
+    width = size.width - left - right;
+    height = size.height - top - bottom;
+    const dx = width / active.forwards.length;
+    const dy = height / layers;
+    plot.fillStyle = paper;
+    plot.fillRect(left, top, width, height);
+    for (let x = 0; x < active.forwards.length; x++) {
+      if (['fused', 'commit'].includes(active.forwards[x][0])) {
+        plot.fillStyle = accent;
+        plot.fillRect(left + x * dx, top - 8, dx + .15, 4);
+      }
+      plot.fillStyle = series;
+      for (let y = 0; y < layers; y++) {
+        const value = grid[x * layers + y];
+        if (value === 0) continue;
+        plot.globalAlpha = Math.sqrt(Math.min(value / peak, 1));
+        plot.fillRect(left + x * dx, top + y * dy, dx + .15, dy + .15);
+      }
+      plot.globalAlpha = 1;
+    }
+    plot.fillStyle = fg;
+    plot.font = `${Math.max(11, parseFloat(style.fontSize) * .84)}px ${style.fontFamily}`;
+    plot.textBaseline = 'middle';
+    plot.textAlign = 'right';
+    [0, 12, 24, 36, 47].forEach(y => plot.fillText(String(y), left - 6, top + (y + .5) * dy));
+    plot.textAlign = 'left';
+    plot.fillText('层', 0, top - 12);
+    plot.fillText('1', left, top + height + 12);
+    plot.textAlign = 'center';
+    plot.fillText('解码前向序号', left + width / 2, top + height + 25);
+    plot.textAlign = 'right';
+    plot.fillText(String(active.forwards.length), left + width, top + height + 12);
+    const x = left + forward * dx;
+    const y = top + layer * dy;
+    plot.strokeStyle = fg;
+    plot.lineWidth = 1.35;
+    plot.strokeRect(x, y, Math.max(2, dx), dy);
+    plot.beginPath();
+    plot.moveTo(x + dx / 2, top - 10);
+    plot.lineTo(x + dx / 2, top - 1);
+    plot.stroke();
+  }
+
+  controls.variant.addEventListener('change', () => refresh(true));
+  controls.item.addEventListener('change', () => refresh(true));
+  controls.metric.addEventListener('change', () => refresh(false));
+  controls.forward.addEventListener('input', display);
+  controls.layer.addEventListener('input', display);
+  canvas.addEventListener('click', event => {
+    const size = canvas.getBoundingClientRect();
+    const x = (event.clientX - size.left - geometry.left) / width;
+    const y = (event.clientY - size.top - geometry.top) / height;
+    if (x < 0 || x >= 1 || y < 0 || y >= 1) return;
+    controls.forward.value = Math.floor(x * active.forwards.length) + 1;
+    controls.layer.value = Math.floor(y * layers);
+    display();
+  });
+  refresh(true);
+  new ResizeObserver(display).observe(canvas);
+  new MutationObserver(display).observe(document.documentElement, { attributes: true });
+})();
+</script>

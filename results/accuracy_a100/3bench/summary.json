@@ -1,0 +1,47 @@
+{
+  "results": {
+    "gsm8k": {
+      "requests": 1319,
+      "score": 92.11523881728583,
+      "metric": "accuracy",
+      "reference_sdar_b4": 91.4,
+      "difference_pp": 0.7152388172858224,
+      "length_stops": 4,
+      "dataset_scores": {
+        "gsm8k": 92.11523881728583
+      }
+    },
+    "math500": {
+      "requests": 500,
+      "score": 76.4,
+      "metric": "accuracy",
+      "reference_sdar_b4": 77.8,
+      "difference_pp": -1.3999999999999915,
+      "length_stops": 14,
+      "dataset_scores": {
+        "math_prm800k_500": 76.4
+      }
+    },
+    "ifeval": {
+      "requests": 541,
+      "score": 58.59519408502772,
+      "metric": "Prompt-level-strict-accuracy",
+      "reference_sdar_b4": 60.6,
+      "difference_pp": -2.0048059149722803,
+      "length_stops": 25,
+      "dataset_scores": {
+        "IFEval": 58.59519408502772
+      }
+    }
+  },
+  "total": 2360,
+  "workers": {
+    "gpu0": 514,
+    "gpu1": 451,
+    "gpu2": 446,
+    "gpu3": 485,
+    "gpu4": 464
+  },
+  "manifest_sha256": "55c092c9222d9ad1edfe49f0905bf5356e68ad56867d8cee738c2234b5c450cf",
+  "checkpoint_commit": "f5add2a159163a2a8f07e9da7dfcbfaadc73d6d4"
+}

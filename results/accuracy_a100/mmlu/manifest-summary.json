@@ -1,0 +1,15 @@
+{
+  "counts": {
+    "gsm8k": 1319,
+    "math500": 500,
+    "ifeval": 541
+  },
+  "total": 2360,
+  "longest_input_tokens": {
+    "gsm8k": 212,
+    "math500": 815,
+    "ifeval": 369
+  },
+  "manifest_sha256": "55c092c9222d9ad1edfe49f0905bf5356e68ad56867d8cee738c2234b5c450cf",
+  "workers": 4
+}

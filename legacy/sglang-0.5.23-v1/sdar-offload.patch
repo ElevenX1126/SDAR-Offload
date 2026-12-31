@@ -1,0 +1,1528 @@
+diff -ruN a/sglang/srt/dllm/algorithm/low_confidence.py b/sglang/srt/dllm/algorithm/low_confidence.py
+--- a/sglang/srt/dllm/algorithm/low_confidence.py	2026-12-14 10:50:19
++++ b/sglang/srt/dllm/algorithm/low_confidence.py	2026-12-14 10:50:19
+@@ -1,12 +1,18 @@
++import logging
+ from typing import Any, List
+ 
+ import torch
++from sglang.srt.layers.moe.paged_experts import ssd_benchmark
+ 
+ from sglang.srt.dllm.algorithm.base import DllmAlgorithm
+ from sglang.srt.dllm.config import DllmConfig
+-from sglang.srt.model_executor.forward_batch_info import ForwardBatch
++from sglang.srt.dllm.algorithm.low_confidence_fusion import run_with_fused_commit
++from sglang.srt.model_executor.forward_batch_info import ForwardBatch, ForwardMode
+ 
+ 
++logger = logging.getLogger(__name__)
++
++
+ class LowConfidence(DllmAlgorithm):
+     """Each step unmasks positions whose predicted-token confidence exceeds a
+     threshold (falling back to the highest-confidence masked position).
+@@ -15,12 +21,28 @@
+     def __init__(self, config: DllmConfig):
+         super().__init__(config)
+         self.threshold = config.algorithm_config.get("threshold", 0.95)
++        self.sdar_block_prefill = config.sdar_block_prefill
++        self.sdar_fused_commit = config.algorithm_config.get('sdar_fused_commit', False)
+ 
++    def run(self, model_runner, forward_batch, algo_states=None):
++        if self.sdar_block_prefill and forward_batch.forward_mode == ForwardMode.EXTEND:
++            out = model_runner.forward(forward_batch, pp_proxy_tensors=None)
++            logger.info(
++                "SDAR block prefill committed KV: extend_lens=%s",
++                forward_batch.extend_seq_lens_cpu,
++            )
++            return out.logits_output, [], None, None, out.can_run_graph
++        if self.sdar_fused_commit:
++            return run_with_fused_commit(self, model_runner, forward_batch, algo_states)
++        return super().run(model_runner, forward_batch, algo_states)
++
+     def step(
+         self,
+         forward_batch: ForwardBatch,
+         full_logits: torch.Tensor,
+         states: List[Any],
++        *,
++        finish_after_update: bool = False,
+     ) -> List[bool]:
+         batch_size = forward_batch.batch_size
+         vocab_size = full_logits.shape[-1]
+@@ -30,7 +52,7 @@
+         prompt_mask = forward_batch.dllm_prompt_mask
+         if prompt_mask is not None:
+             block_mask_index = torch.where(prompt_mask, False, block_mask_index)
+-        done = block_mask_index.sum(dim=1) == 0
++        remaining = block_mask_index.sum(dim=1)
+ 
+         x = torch.argmax(logits, dim=-1)
+         probs = torch.nn.functional.softmax(logits, dim=-1)
+@@ -52,7 +74,14 @@
+         # In-place to preserve the input_ids tensor identity (CUDA graph safe).
+         forward_batch.input_ids.copy_(new_input_ids.view(-1))
+ 
+-        return done.tolist()
++        if finish_after_update:
++            after = new_input_ids == self.mask_id
++            if prompt_mask is not None:
++                after = after & ~prompt_mask
++            before_after = torch.stack((remaining, after.sum(dim=1))).tolist()
++            ssd_benchmark.note_denoise(before_after[0])
++            return [count == 0 for count in before_after[1]]
++        return ssd_benchmark.note_denoise(remaining.tolist())
+ 
+ 
+ Algorithm = LowConfidence
+diff -ruN a/sglang/srt/dllm/algorithm/low_confidence_fusion.py b/sglang/srt/dllm/algorithm/low_confidence_fusion.py
+--- a/sglang/srt/dllm/algorithm/low_confidence_fusion.py	1970-01-01 08:00:00
++++ b/sglang/srt/dllm/algorithm/low_confidence_fusion.py	2026-12-14 10:50:19
+@@ -0,0 +1,65 @@
++"""Two-block KV commit and denoise for the single-request SDAR eager pilot."""
++
++from copy import copy
++
++import torch
++
++from sglang.srt.layers.moe.paged_experts import ssd_benchmark
++from sglang.srt.mem_cache.kv_loc_plan import KVLocPlan
++
++
++def forward_two_blocks(runner, batch, previous_ids, block_size):
++    """Rewrite the previous block's KV while producing this block's first logits."""
++    start = batch.extend_prefix_lens_cpu[0] - block_size
++    end = start + 2 * block_size
++    assert start >= 0 and len(previous_ids) == block_size
++    combined = copy(batch)
++    combined.input_ids = torch.cat((batch.input_ids.new_tensor(previous_ids), batch.input_ids))
++    combined.positions = torch.arange(start, end, device=batch.positions.device, dtype=batch.positions.dtype)
++    combined.extend_num_tokens = 2 * block_size
++    combined.extend_seq_lens = batch.extend_seq_lens + block_size
++    combined.extend_seq_lens_cpu = [2 * block_size]
++    combined.extend_prefix_lens = batch.extend_prefix_lens - block_size
++    combined.extend_prefix_lens_cpu = [start]
++    combined.global_num_token_non_padded_cpu = 2 * block_size
++    if batch.global_num_token_non_padded is not None:
++        combined.global_num_token_non_padded = batch.global_num_token_non_padded + block_size
++    if batch.num_token_non_padded is not None:
++        combined.num_token_non_padded = batch.num_token_non_padded + block_size
++
++    translator = runner.kv_index_translator
++    virtual_slots = runner.req_to_token_pool.req_to_token[
++        batch.req_pool_indices.to(torch.long), start:end
++    ].reshape(-1).to(batch.kv_loc_plan.write_virtual.dtype)
++    plan = KVLocPlan(
++        source=translator,
++        req_pool_indices=batch.req_pool_indices,
++        seq_lens=batch.seq_lens,
++        seq_lens_cpu=batch.seq_lens_cpu,
++        write_virtual=virtual_slots,
++    )
++    plan.bind(combined, translator)
++    ssd_benchmark.note_fused_pair()
++    output = runner.forward(combined, pp_proxy_tensors=None)
++    output.logits_output.full_logits = output.logits_output.full_logits[block_size:]
++    return output
++
++
++def run_with_fused_commit(algorithm, runner, batch, previous_ids):
++    states = algorithm.init_step_state(batch)
++    if previous_ids is None:
++        output = runner.forward(batch, pp_proxy_tensors=None)
++    else:
++        output = forward_two_blocks(runner, batch, previous_ids, algorithm.block_size)
++    (done,) = algorithm.step(
++        batch, output.logits_output.full_logits, states, finish_after_update=True
++    )
++    # The next block rewrites the completed block's slots before attending to them.
++    # For a terminal request the disabled radix cache releases those slots.
++    return (
++        output.logits_output,
++        [batch.input_ids.tolist()],
++        [algorithm.block_size if done else 0],
++        states,
++        output.can_run_graph,
++    )
+diff -ruN a/sglang/srt/dllm/config.py b/sglang/srt/dllm/config.py
+--- a/sglang/srt/dllm/config.py	2026-12-14 10:50:19
++++ b/sglang/srt/dllm/config.py	2026-12-14 10:50:19
+@@ -16,6 +16,7 @@
+         first_done_first_out_mode: bool = False,
+         requires_separate_context_encoding: bool = False,
+         capture_input_preparation: bool = False,
++        sdar_block_prefill: bool = False,
+         delete_token_id: int | None = None,
+         split_token_id: int | None = None,
+     ):
+@@ -27,6 +28,8 @@
+         self.first_done_first_out_mode = first_done_first_out_mode
+         self.requires_separate_context_encoding = requires_separate_context_encoding
+         self.capture_input_preparation = capture_input_preparation
++        self.sdar_block_prefill = sdar_block_prefill
++        self.use_prefill_extend = requires_separate_context_encoding or sdar_block_prefill
+         self.delete_token_id = delete_token_id
+         self.split_token_id = split_token_id
+ 
+@@ -165,6 +168,30 @@
+                 "set it to the checkpoint value."
+             )
+ 
++        sdar_block_prefill = algorithm_config.get("sdar_block_prefill", False)
++        if sdar_block_prefill and (
++            arch != "SDARMoeForCausalLM"
++            or cfg.dllm_algorithm != "LowConfidence"
++            or (cfg.prefill_attention_backend or cfg.attention_backend) != "flashinfer"
++            or not cfg.disable_cuda_graph
++        ):
++            raise ValueError(
++                "sdar_block_prefill requires SDAR MoE, LowConfidence, FlashInfer, "
++                "and eager inference"
++            )
++
++        if algorithm_config.get('sdar_fused_commit', False) and (
++            not sdar_block_prefill
++            or block_size not in (4, 8)
++            or cfg.max_running_requests != 1
++            or cfg.tp_size != 1
++            or cfg.pp_size != 1
++            or not cfg.dllm_fdfo
++            or not cfg.disable_radix_cache
++            or not cfg.disable_overlap_schedule
++        ):
++            raise ValueError('SDAR fused commit pilot requires b4 or b8 and one eager request without radix caching')
++
+         return DllmConfig(
+             algorithm=cfg.dllm_algorithm,
+             algorithm_config=algorithm_config,
+@@ -179,6 +206,7 @@
+                 algorithm_cls.capture_input_preparation
+                 and algorithm_config.get("capture_input_preparation", True)
+             ),
++            sdar_block_prefill=sdar_block_prefill,
+             delete_token_id=delete_token_id,
+             split_token_id=split_token_id,
+         )
+diff -ruN a/sglang/srt/dllm/mixin/req.py b/sglang/srt/dllm/mixin/req.py
+--- a/sglang/srt/dllm/mixin/req.py	2026-12-14 10:50:19
++++ b/sglang/srt/dllm/mixin/req.py	2026-12-14 10:50:19
+@@ -43,6 +43,11 @@
+             DllmReqPhase.INCOMING_PREFILL,
+         ]
+ 
++    def dllm_block_prefill_end(self: Req) -> int:
++        block_size = self.dllm_config.block_size
++        committed = len(self.origin_input_ids) + len(self.output_ids)
++        return committed // block_size * block_size
++
+     def determine_dllm_phase(self: Req):
+         if self.dllm_incomplete_ids:
+             self.dllm_phase = DllmReqPhase.STAGING_DECODE
+@@ -97,11 +102,14 @@
+             if self.dllm_initialized:
+                 self.full_untruncated_fill_ids.extend([0] * self.dllm_config.block_size)
+         else:
+-            self.dllm_block_offset = (
+-                0
+-                if not self.dllm_initialized
+-                else self.dllm_block_offset + self.dllm_config.block_size
+-            )
++            if self.dllm_config.sdar_block_prefill:
++                self.dllm_block_offset = self.prefix_len if self.dllm_initialized else 0
++            else:
++                self.dllm_block_offset = (
++                    0
++                    if not self.dllm_initialized
++                    else self.dllm_block_offset + self.dllm_config.block_size
++                )
+             self.full_untruncated_fill_ids = (
+                 self.origin_input_ids
+                 + self.output_ids
+@@ -120,5 +128,5 @@
+             assert prefix_len % self.dllm_config.block_size == 0, (
+                 f"Unexpected prefix len: {prefix_len}"
+             )
+-            if prefix_len > self.dllm_block_offset:
++            if self.dllm_config.sdar_block_prefill or prefix_len > self.dllm_block_offset:
+                 self.dllm_block_offset = prefix_len
+diff -ruN a/sglang/srt/dllm/mixin/scheduler.py b/sglang/srt/dllm/mixin/scheduler.py
+--- a/sglang/srt/dllm/mixin/scheduler.py	2026-12-14 10:50:19
++++ b/sglang/srt/dllm/mixin/scheduler.py	2026-12-14 10:50:19
+@@ -80,7 +80,7 @@
+             result.copy_done.synchronize()
+ 
+         if (
+-            self.dllm_config.requires_separate_context_encoding
++            self.dllm_config.use_prefill_extend
+             and not batch.forward_mode.is_dllm_extend()
+         ):
+             self.metrics_reporter.report_prefill_stats(
+@@ -283,7 +283,7 @@
+             )
+             return (
+                 ForwardMode.EXTEND
+-                if self.dllm_config.requires_separate_context_encoding
++                if self.dllm_config.use_prefill_extend
+                 else ForwardMode.DLLM_EXTEND
+             )
+         else:
+@@ -390,7 +390,17 @@
+                     break
+ 
+             # Prepare and add request
++            was_prefill = req.is_dllm_prefill()
+             req.init_next_round_input(self.tree_cache)
++            if self.dllm_config.sdar_block_prefill and was_prefill != req.is_dllm_prefill():
++                # A prefix match can change the phase. Admit the request in a
++                # batch with the corresponding attention and forward mode.
++                req.dllm_phase = (
++                    DllmReqPhase.INCOMING_PREFILL
++                    if req.is_dllm_prefill()
++                    else DllmReqPhase.INCOMING_DECODE
++                )
++                continue
+             res = adder.add_one_req(
+                 req,
+                 has_chunked_req=True,
+diff -ruN a/sglang/srt/layers/attention/flashinfer_backend.py b/sglang/srt/layers/attention/flashinfer_backend.py
+--- a/sglang/srt/layers/attention/flashinfer_backend.py	2026-12-14 10:50:19
++++ b/sglang/srt/layers/attention/flashinfer_backend.py	2026-12-14 10:50:19
+@@ -1045,7 +1045,33 @@
+             prefix_lens = forward_batch.extend_prefix_lens
+ 
+             # Disable ragged wrapper and ensure prefix handling for multimodal and multi-item scoring
+-            if self.is_multimodal or self.enable_mis:
++            attention_mask_args = {}
++            if (
++                self.dllm_config is not None
++                and self.dllm_config.sdar_block_prefill
++                and (
++                    forward_batch.forward_mode == ForwardMode.EXTEND
++                    or (
++                        forward_batch.forward_mode.is_dllm_extend()
++                        and forward_batch.extend_seq_lens_cpu == [2 * self.dllm_config.block_size]
++                    )
++                )
++            ):
++                use_ragged = False
++                extend_no_prefix = False
++                block_size = self.dllm_config.block_size
++                masks = []
++                for prefix, extend in zip(
++                    forward_batch.extend_prefix_lens_cpu,
++                    forward_batch.extend_seq_lens_cpu,
++                    strict=True,
++                ):
++                    block_ids = torch.arange(
++                        prefix + extend, device=forward_batch.req_pool_indices.device
++                    ) // block_size
++                    masks.append((block_ids[prefix:, None] >= block_ids[None, :]).flatten())
++                attention_mask_args["self_attention_custom_mask"] = torch.cat(masks)
++            elif self.is_multimodal or self.enable_mis:
+                 # use_ragged = False: Multi-item scoring requires the paged wrapper because:
+                 # 1. Ragged wrapper doesn't support the specialized multi-item parameters
+                 #    (prefix_len_ptr, token_pos_in_items_ptr, etc.)
+@@ -1088,6 +1114,7 @@
+                 extend_prefix_lens_cpu=forward_batch.extend_prefix_lens_cpu,
+                 custom_kv_indices=self.dq_page_table,
+                 plan=forward_batch.kv_loc_plan,
++                **attention_mask_args,
+             )
+             self.forward_metadata = PrefillMetadata(
+                 self.prefill_wrappers_paged,
+@@ -1951,6 +1978,7 @@
+         custom_kv_indices: Optional[torch.Tensor] = None,
+         *,
+         plan: KVLocPlan,
++        self_attention_custom_mask: Optional[torch.Tensor] = None,
+     ):
+         if use_ragged:
+             assert prefix_lens is not None
+@@ -1982,6 +2010,7 @@
+             seq_lens_cpu=seq_lens_cpu,
+             custom_kv_indices=custom_kv_indices,
+             plan=plan,
++            cross_attention_custom_mask=self_attention_custom_mask,
+         )
+ 
+     def update_sliding_window(
+diff -ruN a/sglang/srt/layers/moe/paged_experts/dio.py b/sglang/srt/layers/moe/paged_experts/dio.py
+--- a/sglang/srt/layers/moe/paged_experts/dio.py	1970-01-01 08:00:00
++++ b/sglang/srt/layers/moe/paged_experts/dio.py	2026-12-14 10:50:19
+@@ -0,0 +1,152 @@
++"""O_DIRECT expert reads: aligned windows, no page-cache traffic.
++
++Enabled with SDAR_SSD_O_DIRECT=1.  Every expert projection is read straight from
++the SSD into a 4KB-aligned anonymous mmap, then handed to the existing loader.
++The 4KB residue is computed per tensor, because a Qwen3-style shard holds several
++layers and its expert tensors do not share one residue.
++
++A tensor whose padded window would run past EOF is read as an aligned prefix
++plus a <4KB buffered tail; if even that is impossible the read returns None and
++the caller falls back to the buffered path (counted and reported at exit).
++"""
++
++import atexit
++import mmap
++import os
++import threading
++from time import perf_counter
++
++BLOCK = 4096
++
++_known = set()
++_fds = {}
++_local = threading.local()
++_metrics_lock = threading.Lock()
++_reported = set()
++_fallbacks = [0]
++_registered = [False]
++
++
++def enabled():
++    return os.environ.get("SDAR_SSD_O_DIRECT") == "1"
++
++
++def note_shard(path, offsets, end):
++    """Register a shard as O_DIRECT-capable."""
++    _known.add(str(path))
++    install_report()
++
++
++def use_direct(path):
++    return enabled() and str(path) in _known
++
++
++def fd(path):
++    key = str(path)
++    handle = _fds.get(key)
++    if handle is None:
++        handle = _fds[key] = os.open(key, os.O_RDONLY | os.O_DIRECT)
++        atexit.register(os.close, handle)
++        if key not in _reported:
++            _reported.add(key)
++            print(f"O_DIRECT open {key}", flush=True)
++    return handle
++
++
++def _buffer(size):
++    buffers = getattr(_local, "buffers", None)
++    if buffers is None:
++        buffers = _local.buffers = {}
++    buffer = buffers.get(size)
++    if buffer is None:
++        buffer = buffers[size] = mmap.mmap(-1, size)
++    return buffer
++
++
++def _record(elapsed, size):
++    try:
++        from . import ssd_benchmark
++    except Exception:
++        return
++    metrics = ssd_benchmark._batch_metrics
++    if metrics is None:
++        return
++    with _metrics_lock:
++        metrics.pager_read_service_seconds = getattr(
++            metrics, "pager_read_service_seconds", 0.0
++        ) + elapsed
++        metrics.pager_read_calls = getattr(metrics, "pager_read_calls", 0) + 1
++        metrics.pager_read_bytes = getattr(metrics, "pager_read_bytes", 0) + size
++
++
++def shape(offset, size):
++    """Return (start, length, residue) for the padded read window."""
++    residue = offset % BLOCK
++    start = offset - residue
++    length = (residue + size + BLOCK - 1) // BLOCK * BLOCK
++    return start, length, residue
++
++
++def window(path, offset, size):
++    """Return an aligned window that stays inside the file, or None."""
++    if not use_direct(path):
++        return None
++    start, length, residue = shape(offset, size)
++    if start + length > os.fstat(fd(path)).st_size:
++        _fallbacks[0] += 1
++        return None
++    return start, length, residue
++
++
++def _read_tail(path, offset, count):
++    with open(path, "rb", buffering=0) as source:
++        source.seek(offset)
++        data = source.read(count)
++    if len(data) != count:
++        raise OSError(f"Short buffered tail read {path} at {offset}: {len(data)} != {count}")
++    return data
++
++
++def read(path, offset, size):
++    """Return an aligned memoryview for [offset, offset+size), or None."""
++    if not use_direct(path):
++        return None
++    start, length, residue = shape(offset, size)
++    need = residue + size
++    file = fd(path)
++    end = os.fstat(file).st_size
++    aligned = length if start + length <= end else (end - start) // BLOCK * BLOCK
++    if aligned >= need:
++        tail = 0
++    else:
++        tail = need - aligned
++        if tail > BLOCK:
++            _fallbacks[0] += 1
++            return None
++    buffer = _buffer((need + BLOCK - 1) // BLOCK * BLOCK)
++    destination = memoryview(buffer)[:aligned]
++    if aligned:
++        started = perf_counter()
++        got = os.preadv(file, [destination], start)
++        _record(perf_counter() - started, min(size, aligned))
++        if got < aligned:
++            raise OSError(
++                f"Short O_DIRECT read {path} start={start} got={got} need={aligned}"
++            )
++    if tail:
++        buffer[aligned:need] = _read_tail(path, start + aligned, tail)
++    return destination[residue:need] if aligned >= need else memoryview(buffer)[residue:need]
++
++
++def report():
++    if enabled():
++        print(
++            f"O_DIRECT summary registered_shards={len(_known)} fallbacks={_fallbacks[0]}",
++            flush=True,
++        )
++
++
++def install_report():
++    if not _registered[0]:
++        _registered[0] = True
++        atexit.register(report)
+diff -ruN a/sglang/srt/layers/moe/paged_experts/executor.py b/sglang/srt/layers/moe/paged_experts/executor.py
+--- a/sglang/srt/layers/moe/paged_experts/executor.py	2026-12-14 10:50:19
++++ b/sglang/srt/layers/moe/paged_experts/executor.py	2026-12-14 10:50:19
+@@ -5,14 +5,21 @@
+ needs. ``DeviceExecutor`` decides and pages on the GPU without a host sync, so CUDA graphs can
+ capture it; it serves the steps whose routed entries fit the K slots (one wave), which covers
+ decode up to ``K // top_k`` requests. Both finish through the same contract.
++
++Cache-aware routing (edgemoe boundary_swap, cdwv_smoe_v1): when ``SDAR_BOUNDARY_SWAP`` is
++``b_only`` or ``all``, a missing near-boundary expert of a fused decode forward is swapped
++with a resident near-boundary candidate, so it does not page in.  ``b_only`` substitutes the
++draft rows (positions 4..7), ``all`` substitutes every row of the fused forward (0..7).
+ """
+ 
+ from __future__ import annotations
+ 
++import os
+ from typing import Optional
+ 
+ import torch
+ 
++from sglang.srt.layers.moe.paged_experts import ssd_benchmark
+ from sglang.srt.layers.moe.paged_experts.residency import (
+     DeviceResidency,
+     LRUPolicy,
+@@ -22,6 +29,181 @@
+ from sglang.srt.layers.moe.paged_experts.store import HostExpertStore
+ 
+ 
++BLOCK = 4  # SDAR b4 block size; a fused forward has 2 * BLOCK rows
++
++
++def boundary_swap(topk_ids, topk_weights, logits, resident, mode, alpha=0.42, denoise=False):
++    """Substitute missing near-boundary experts with resident near-boundary candidates.
++
++    ``topk_ids`` [T, 8] long, ``topk_weights`` [T, 8] float, ``logits`` [T, E] float,
++    ``resident`` a set of resident expert ids (real experts only), ``mode`` one of
++    ``b_only`` / ``all``.  Returns ``(new_ids [T,8], new_weights [T,8])`` with the native
++    route unchanged when the forward is not a fused decode forward or no swap applies.
++
++    The tensors are tiny ([8,128] per fused forward), so the whole swap runs on CPU after
++    one bulk device->host copy.  This avoids the per-``.item()`` GPU sync that dominated
++    the earlier reference loop, and it works for any T / E shape.
++    """
++    T = topk_ids.shape[0]
++    if T == 2 * BLOCK:
++        if mode == "b_only":
++            mask = [False] * BLOCK + [True] * BLOCK
++        elif mode == "all":
++            mask = [True] * (2 * BLOCK)
++        else:
++            return topk_ids, topk_weights
++    elif denoise and T == BLOCK:
++        mask = [True] * BLOCK
++    else:
++        return topk_ids, topk_weights
++
++    hi = 1.0 + alpha
++    lo = 1.0 - alpha
++    E = logits.shape[1]
++    top_k = topk_ids.shape[1]
++
++    # one bulk device->host copy, then pure-CPU work (no per-item GPU sync).
++    lc = logits.float().cpu()
++    sc = torch.softmax(lc, dim=-1)
++    order = torch.argsort(lc, dim=-1, descending=True, stable=True)
++    ninth = order[:, top_k]
++    ninth_score = sc.gather(1, ninth.unsqueeze(1)).squeeze(1)
++
++    ids = topk_ids.cpu().tolist()
++    wts = topk_weights.cpu().tolist()
++    new_ids = [list(row) for row in ids]
++    new_weights = [list(row) for row in wts]
++
++    for t in range(T):
++        if not mask[t]:
++            continue
++        native = [e for e in ids[t] if 0 <= e < E]
++        s_t = sc[t]
++        l_t = lc[t]
++        thr = ninth_score[t].item()
++        low = [e for e in native if e not in resident and s_t[e].item() < hi * thr]
++        cand = [e for e in resident if e not in native and s_t[e].item() >= lo * thr]
++        n = min(len(low), len(cand))
++        if n == 0:
++            continue
++        low_sorted = sorted(low, key=lambda e: s_t[e].item())
++        cand_sorted = sorted(cand, key=lambda e: l_t[e].item(), reverse=True)
++        mapping = dict(zip(low_sorted[:n], cand_sorted[:n]))
++        new_native = [mapping.get(e, e) for e in native]
++        new_native = sorted(new_native, key=lambda e: l_t[e].item(), reverse=True)
++        new_ids[t] = new_native
++        w = s_t[new_native]
++        new_weights[t] = (w / w.sum()).tolist()
++
++    return (
++        torch.tensor(new_ids, dtype=topk_ids.dtype, device=topk_ids.device),
++        torch.tensor(new_weights, dtype=topk_weights.dtype, device=topk_weights.device),
++    )
++
++
++def boundary_swap_vec(topk_ids, topk_weights, logits, resident, mode, alpha=0.42, denoise=False):
++    """Identical logic/tie-breaking to boundary_swap; only replaces per-element .item() with one .tolist()."""
++    T = topk_ids.shape[0]
++    if T == 2 * BLOCK:
++        rows = [False] * BLOCK + [True] * BLOCK if mode == "b_only" else [True] * (2 * BLOCK)
++    elif denoise and T == BLOCK:
++        rows = [True] * BLOCK
++    else:
++        return topk_ids, topk_weights
++    dev = topk_ids.device
++    E = logits.shape[1]; K = topk_ids.shape[1]
++    lc = logits.float().cpu()
++    sc = torch.softmax(lc, dim=-1)
++    order = torch.argsort(lc, dim=-1, descending=True, stable=True)
++    ninth_score = sc.gather(1, order[:, K].unsqueeze(1)).squeeze(1)
++    sc_rows = sc.tolist(); lc_rows = lc.tolist(); thr_rows = ninth_score.tolist()
++    ids = topk_ids.cpu().tolist()
++    wts = topk_weights.cpu().tolist()
++    new_ids = [list(r) for r in ids]; new_weights = [list(r) for r in wts]
++    hi, lo = 1.0 + alpha, 1.0 - alpha
++    for t in range(T):
++        if not rows[t]:
++            continue
++        s_t = sc_rows[t]; l_t = lc_rows[t]; thr = thr_rows[t]
++        native = [e for e in ids[t] if 0 <= e < E]
++        low = [e for e in native if e not in resident and s_t[e] < hi * thr]
++        cand = [e for e in resident if e not in native and s_t[e] >= lo * thr]
++        n = min(len(low), len(cand))
++        if n == 0:
++            continue
++        low_sorted = sorted(low, key=lambda e: s_t[e])
++        cand_sorted = sorted(cand, key=lambda e: l_t[e], reverse=True)
++        mapping = dict(zip(low_sorted[:n], cand_sorted[:n]))
++        new_native = [mapping.get(e, e) for e in native]
++        new_native = sorted(new_native, key=lambda e: l_t[e], reverse=True)
++        new_ids[t] = new_native
++        w = sc[t][new_native]
++        new_weights[t] = (w / w.sum()).tolist()
++    return (torch.tensor(new_ids, dtype=topk_ids.dtype, device=dev),
++            torch.tensor(new_weights, dtype=topk_weights.dtype, device=dev))
++
++
++_LAST_DECISION: dict = {}
++
++
++def greedy_swap(topk_ids, topk_weights, logits, resident, mode, lam=0.01, cap=2, max_step=16):
++    """Budgeted routing: pick a load set A, then take the top-K of (resident U A) per position.
++
++    ``mode="lam"`` loads expert e while its gain (how much routing weight it preserves across
++    every position that wants it) exceeds ``lam * native_sum``; ``mode="cap"`` loads at most
++    ``cap`` experts per layer-forward.  The final route is the top-K of the pool by score, with
++    the selected experts' own softmax scores renormalised, exactly as ``boundary_swap_vec`` does.
++    """
++    T = topk_ids.shape[0]
++    if T not in (2 * BLOCK, BLOCK):
++        return topk_ids, topk_weights
++    dev = topk_ids.device
++    E = logits.shape[1]
++    K = topk_ids.shape[1]
++    lc = logits.float().cpu()
++    sc = torch.softmax(lc, dim=-1)
++    ids = topk_ids.cpu().tolist()
++    Ns = [set(e for e in row if 0 <= e < E) for row in ids]
++    native_sum = float(sum(sc[t, sorted(Ns[t])].sum() for t in range(T) if Ns[t]))
++    cands = sorted(set().union(*Ns) - resident) if any(Ns) else []
++    pool = set(resident)
++    limit = max_step if mode == "lam" else int(cap)
++    threshold = lam * native_sum if mode == "lam" else 0.0   # cap: no price cutoff, only the budget
++    chosen = []
++    for _ in range(max(0, limit)):
++        rem = [e for e in cands if e not in pool]
++        if not rem or not pool:
++            break
++        pt = torch.tensor(sorted(pool), dtype=torch.long)
++        kk = min(K, pt.numel())
++        if kk >= K:
++            cut = sc[:, pt].topk(K, dim=-1).values[:, -1]
++        else:                       # pool smaller than K: every candidate enters
++            cut = torch.full((T,), -1e9, dtype=sc.dtype)
++        gain = torch.clamp(sc[:, torch.tensor(rem, dtype=torch.long)] - cut[:, None],
++                           min=0.0).sum(dim=0)
++        j = int(torch.argmax(gain))
++        g = float(gain[j])
++        if g <= 0.0 or g <= threshold:
++            break
++        pool.add(rem[j])
++        chosen.append(rem[j])
++    pt = torch.tensor(sorted(pool), dtype=torch.long)
++    kk = min(K, pt.numel())
++    vals, pos = sc[:, pt].topk(kk, dim=-1)
++    new_ids = pt[pos]
++    w = vals / vals.sum(dim=-1, keepdim=True)
++    if kk < K:
++        pad = K - kk
++        new_ids = torch.cat([new_ids, torch.full((T, pad), -1, dtype=new_ids.dtype)], dim=1)
++        w = torch.cat([w, torch.zeros((T, pad), dtype=w.dtype)], dim=1)
++    _LAST_DECISION.clear()
++    _LAST_DECISION.update(n_resident=len(resident), n_cands=len(cands),
++                          n_chosen=len(chosen), chosen=sorted(chosen),
++                          native_sum=native_sum)
++    return (new_ids.to(dev).to(topk_ids.dtype), w.to(dev).to(topk_weights.dtype))
++
++
+ class EagerExecutor:
+     def __init__(
+         self,
+@@ -42,6 +224,7 @@
+         self.routed_scaling_factor = routed_scaling_factor
+         # Shared with a DeviceExecutor, whose steps (and graph replays) move it on the GPU.
+         self.device_residency = device_residency
++        ssd_benchmark.register_policy(policy, num_experts)
+ 
+     def run(self, layer, dispatch_output):
+         if self.device_residency is not None:
+@@ -61,32 +244,86 @@
+ 
+         topk_output = dispatch_output.topk_output
+         topk_ids = topk_output.topk_ids
++        topk_weights = topk_output.topk_weights
++
++        logits = ssd_benchmark.consume_logits()
++        mode = os.environ.get("SDAR_BOUNDARY_SWAP", "")
++        if logits is not None and mode:
++            resident = {e for e in self.policy.resident if e < self.num_experts}
++            if mode in ("lam", "cap"):
++                new_ids, new_weights = greedy_swap(
++                    topk_ids, topk_weights, logits, resident, mode,
++                    lam=float(os.environ.get("SDAR_BOUNDARY_SWAP_LAMBDA", "0.01")),
++                    cap=int(os.environ.get("SDAR_BOUNDARY_SWAP_CAP", "2")),
++                )
++                if os.environ.get("SDAR_SWAP_LOG"):
++                    import json as _json
++                    with open(os.environ["SDAR_SWAP_LOG"], "a") as _fh:
++                        _fh.write(_json.dumps(dict(
++                            layer=layer.layer_id, T=int(topk_ids.shape[0]),
++                            mode=mode, **_LAST_DECISION)) + "\n")
++                if os.environ.get("SDAR_SWAP_DRYRUN") == "1":
++                    new_ids, new_weights = topk_ids, topk_weights
++            elif os.environ.get("SDAR_BOUNDARY_SWAP_IMPL") == "vec":
++                new_ids, new_weights = boundary_swap_vec(
++                    topk_ids, topk_weights, logits, resident, mode,
++                    alpha=float(os.environ.get("SDAR_BOUNDARY_SWAP_ALPHA", "0.42")),
++                    denoise=os.environ.get("SDAR_BOUNDARY_SWAP_DENOISE") == "1",
++                )
++            else:
++                new_ids, new_weights = boundary_swap(
++                    topk_ids, topk_weights, logits, resident, mode,
++                    alpha=float(os.environ.get("SDAR_BOUNDARY_SWAP_ALPHA", "0.42")),
++                    denoise=os.environ.get("SDAR_BOUNDARY_SWAP_DENOISE") == "1",
++                )
++            topk_ids = new_ids
++            dispatch_output = dispatch_output._replace(
++                topk_output=topk_output._replace(
++                    topk_ids=new_ids, topk_weights=new_weights
++                )
++            )
++
+         distinct = [e for e in torch.unique(topk_ids).tolist() if e >= 0]
++        tracing = ssd_benchmark.route_trace_enabled()
++        resident_before = list(self.policy.resident.items()) if tracing else None
+         merged = None
+         waves = plan_waves(policy=self.policy, distinct=distinct)
++        resident_after = list(self.policy.resident.items()) if tracing else None
++        ssd_benchmark.note_route(
++            waves,
++            layer.layer_id,
++            distinct,
++            topk_ids=topk_ids if tracing else None,
++            resident_before=resident_before,
++            resident_after=resident_after,
++            logits=logits,
++        )
+         for wave in waves:
+-            self.store.page_in(layer=layer, loads=wave.loads)
+-            # Index E (and -1, which wraps to it) stays -1: padded routing entries are masked.
+-            to_slot = torch.full((self.num_experts + 1,), -1, dtype=torch.int32)
+-            to_slot[wave.experts] = torch.tensor(wave.slots, dtype=torch.int32)
+-            slots = to_slot.to(topk_ids.device)[topk_ids]
+-            if len(waves) == 1:  # only padding is outside the wave
+-                merged = run_on_slots(self.base_method, layer, dispatch_output, slots)
+-                break
+-            merged = self.contract.run_wave(
+-                base_method=self.base_method,
+-                layer=layer,
+-                dispatch_output=dispatch_output,
+-                slots=slots,
+-                merged=merged,
++            with ssd_benchmark.page_in():
++                self.store.page_in(layer=layer, loads=wave.loads)
++            with ssd_benchmark.wave_execution():
++                # Index E (and -1, which wraps to it) stays -1: padded routing entries are masked.
++                to_slot = torch.full((self.num_experts + 1,), -1, dtype=torch.int32)
++                to_slot[wave.experts] = torch.tensor(wave.slots, dtype=torch.int32)
++                slots = to_slot.to(topk_ids.device)[topk_ids]
++                if len(waves) == 1:  # only padding is outside the wave
++                    merged = run_on_slots(self.base_method, layer, dispatch_output, slots)
++                    break
++                merged = self.contract.run_wave(
++                    base_method=self.base_method,
++                    layer=layer,
++                    dispatch_output=dispatch_output,
++                    slots=slots,
++                    merged=merged,
++                )
++        with ssd_benchmark.wave_execution():
++            return StandardCombineInput(
++                hidden_states=self.contract.finish(
++                    merged=merged,
++                    hidden_states=dispatch_output.hidden_states,
++                    routed_scaling_factor=self.routed_scaling_factor,
++                )
+             )
+-        return StandardCombineInput(
+-            hidden_states=self.contract.finish(
+-                merged=merged,
+-                hidden_states=dispatch_output.hidden_states,
+-                routed_scaling_factor=self.routed_scaling_factor,
+-            )
+-        )
+ 
+ 
+ class DeviceExecutor:
+diff -ruN a/sglang/srt/layers/moe/paged_experts/method.py b/sglang/srt/layers/moe/paged_experts/method.py
+--- a/sglang/srt/layers/moe/paged_experts/method.py	2026-12-14 10:50:19
++++ b/sglang/srt/layers/moe/paged_experts/method.py	2026-12-14 10:50:19
+@@ -3,6 +3,7 @@
+ from __future__ import annotations
+ 
+ import logging
++from collections import OrderedDict
+ 
+ import torch
+ 
+@@ -10,6 +11,7 @@
+ from sglang.srt.layers.moe.paged_experts.formats import (
+     FORMATS,
+     ExpertFormat,
++    UnquantizedFormat,
+     after_loading,
+     expert_params,
+     format_for,
+@@ -20,6 +22,8 @@
+     runner_config,
+     runner_of,
+ )
++from sglang.srt.layers.moe.paged_experts.ssd_store import SSDExpertStore
++from sglang.srt.layers.moe.paged_experts.ssd_store import enabled as ssd_experts_enabled
+ from sglang.srt.layers.moe.paged_experts.store import HostExpertStore
+ from sglang.srt.layers.moe.topk import TopKOutputChecker
+ from sglang.srt.layers.parameter import BasevLLMParameter
+@@ -40,6 +44,7 @@
+     get_exec,
+     get_model,
+     get_parallel,
++    get_schedule,
+     get_spec,
+     process_model_config,
+ )
+@@ -152,6 +157,20 @@
+         self.runner = runner_of(self.base_method, layer)
+         self.contract = contract_for(self.runner)
+         self.routed_scaling_factor = moe_runner_config.routed_scaling_factor or 1.0
++        if ssd_experts_enabled():
++            if (
++                self.graphs
++                or self.contract.repacks
++                or not isinstance(self.format, UnquantizedFormat)
++                or set(self.checkpoint_params) != {"w13_weight", "w2_weight"}
++                or layer.w13_weight.dtype != torch.bfloat16
++                or get_exec().moe.moe_runner_backend != "triton"
++            ):
++                raise RuntimeError("SSD expert paging requires eager, unquantized BF16 Triton MoE")
++            self.store = SSDExpertStore(
++                get_model().model_path, layer, self.num_experts, self.num_resident
++            )
++            return
+         # A store that only stages the checkpoint layout for a repack need not be pinned.
+         self.store = HostExpertStore(
+             layer=layer,
+@@ -165,14 +184,22 @@
+             host.copy_(getattr(layer, name).data[:1].cpu().expand_as(host))
+ 
+     def process_weights_after_loading(self, layer):
+-        self.store = after_loading(
+-            layer=layer,
+-            base_method=self.base_method,
+-            store=self.store,
+-            num_slots=self.num_resident,
+-            repacks=self.contract.repacks,
+-            unpaged=self.format.unpaged,
+-        )
++        if isinstance(self.store, SSDExpertStore):
++            self.base_method.process_weights_after_loading(layer)
++            # The eager LRU expects every slot to have an eviction key. Use keys
++            # outside the router's expert ID range until a slot has been loaded.
++            self.policy.resident = OrderedDict(
++                (self.num_experts + slot, slot) for slot in range(self.num_resident)
++            )
++        else:
++            self.store = after_loading(
++                layer=layer,
++                base_method=self.base_method,
++                store=self.store,
++                num_slots=self.num_resident,
++                repacks=self.contract.repacks,
++                unpaged=self.format.unpaged,
++            )
+         residency = None
+         if self.graphs:
+             residency = DeviceResidency(
+@@ -309,8 +336,20 @@
+             problems.append(f"--{name.replace('_', '-')} must be 1 (single GPU only)")
+     if get_exec().moe.enable_eplb:
+         problems.append("--enable-eplb is not supported")
+-    if get_spec().speculative_algorithm:
+-        problems.append("speculative decoding is not supported")
++    speculative_algorithm = get_spec().speculative_algorithm
++    if speculative_algorithm:
++        eager_qwen3_eagle3 = (
++            ssd_experts_enabled()
++            and speculative_algorithm == "EAGLE3"
++            and cuda_graph_fully_disabled()
++            and get_schedule().disable_overlap_schedule
++            and "Qwen3MoeForCausalLM" in process_model_config().hf_config.architectures
++        )
++        if not eager_qwen3_eagle3:
++            problems.append(
++                "speculative decoding requires eager Qwen3 EAGLE3 SSD paging "
++                "with overlap disabled"
++            )
+     # Host-planned waves run as eager breaks in a breakable prefill graph; a full graph only
+     # captures steps that fit one wave, which decode can be limited to and prefill cannot.
+     if not (
+diff -ruN a/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py b/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py
+--- a/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py	1970-01-01 08:00:00
++++ b/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py	2026-12-14 10:50:19
+@@ -0,0 +1,243 @@
++"""Metrics collected inside the SGLang scheduler process."""
++
++import json
++import os
++from contextlib import contextmanager
++from functools import wraps
++from pathlib import Path
++from time import perf_counter
++
++import torch
++
++
++class BatchMetrics:
++    def __init__(self):
++        self.layers = 0
++        self.waves = 0
++        self.multiwave_layers = 0
++        self.expert_loads = 0
++        self.expert_requests = 0
++        self.page_in_seconds = 0.0
++        self.events = []
++        self.spec_events = []
++        self.target_verifies = 0
++        self.target_verify_rows = 0
++        self.remaining_masks = []
++        self.fused_pairs = 0
++        if os.environ.get("SDAR_TRACE_ROUTES") == "1":
++            self.routes = []
++            self.route_logits = []
++
++
++_batch_metrics = None
++_policies = []
++_request_id = None
++_device_stat = None
++_pending_logits = None
++
++
++def register_policy(policy, num_experts):
++    _policies.append((policy, num_experts))
++
++
++def note_denoise(remaining):
++    if _batch_metrics is not None:
++        _batch_metrics.remaining_masks.append(remaining)
++    return [count == 0 for count in remaining]
++
++
++def route_trace_enabled():
++    return _batch_metrics is not None and hasattr(_batch_metrics, "routes")
++
++
++def note_fused_pair():
++    if _batch_metrics is not None:
++        _batch_metrics.fused_pairs += 1
++
++
++def note_logits(logits):
++    """Record the full router logits [T, E] of the current MoE layer.
++
++    Called from the model forward right after the gate and before top-k.  The
++    executor's ``consume_logits`` pops it in the same layer's forward.
++    """
++    global _pending_logits
++    _pending_logits = logits.detach().clone()
++
++
++def consume_logits():
++    """Pop and return the pending router logits (set by ``note_logits``)."""
++    global _pending_logits
++    lg = _pending_logits
++    _pending_logits = None
++    return lg
++
++
++def note_route(
++    waves,
++    layer_id,
++    distinct,
++    *,
++    topk_ids=None,
++    resident_before=None,
++    resident_after=None,
++    logits=None,
++):
++    if route_trace_enabled():
++        _batch_metrics.routes.append(
++            {
++                "layer_id": layer_id,
++                # Keep the small tensor on device until measure_batch has synchronized.
++                "topk_ids": topk_ids.detach().clone(),
++                "distinct": list(distinct),
++                "waves": [
++                    {
++                        "experts": list(wave.experts),
++                        "slots": list(wave.slots),
++                        "loads": [list(pair) for pair in wave.loads],
++                    }
++                    for wave in waves
++                ],
++                # Ordered least-recently-used first.
++                "resident_before": [list(pair) for pair in resident_before],
++                "resident_after": [list(pair) for pair in resident_after],
++            }
++        )
++        _batch_metrics.route_logits.append(logits)
++    if _batch_metrics is not None:
++        _batch_metrics.layers += 1
++        _batch_metrics.waves += len(waves)
++        _batch_metrics.multiwave_layers += len(waves) > 1
++        _batch_metrics.expert_loads += sum(len(wave.loads) for wave in waves)
++        _batch_metrics.expert_requests += sum(len(wave.experts) for wave in waves)
++
++
++@contextmanager
++def page_in():
++    start = perf_counter()
++    yield
++    if _batch_metrics is not None:
++        _batch_metrics.page_in_seconds += perf_counter() - start
++
++
++@contextmanager
++def wave_execution():
++    if _batch_metrics is None:
++        yield
++        return
++    start = torch.cuda.Event(enable_timing=True)
++    end = torch.cuda.Event(enable_timing=True)
++    start.record()
++    yield
++    end.record()
++    _batch_metrics.events.append((start, end))
++
++
++@contextmanager
++def spec_stage(name):
++    if _batch_metrics is None:
++        yield
++        return
++    start = torch.cuda.Event(enable_timing=True)
++    end = torch.cuda.Event(enable_timing=True)
++    start.record()
++    yield
++    end.record()
++    _batch_metrics.spec_events.append((name, start, end))
++
++
++def measure_verify(fn):
++    @wraps(fn)
++    def wrapped(self, batch, *args, **kwargs):
++        if _batch_metrics is not None:
++            _batch_metrics.target_verifies += 1
++            _batch_metrics.target_verify_rows += batch.spec_info.draft_token.numel()
++        with spec_stage("verify"):
++            return fn(self, batch, *args, **kwargs)
++
++    return wrapped
++
++
++def snapshot():
++    for line in Path("/proc/self/io").read_text().splitlines():
++        if line.startswith("read_bytes:"):
++            process = int(line.split()[1])
++            break
++    else:
++        raise OSError("Missing process read_bytes counter")
++    sectors = int(_device_stat.read_text().split()[2])
++    return process, sectors * 512
++
++
++def measure_batch(fn):
++    @wraps(fn)
++    def wrapped(self, batch, *args, **kwargs):
++        global _batch_metrics, _request_id, _device_stat
++        if len(batch.reqs) != 1 or not _policies:
++            return fn(self, batch, *args, **kwargs)
++        req = batch.reqs[0]
++        rid = req.rid
++        if _request_id != rid:
++            for policy, expert_count in _policies:
++                policy.resident.clear()
++                policy.resident.update(
++                    (expert_count + slot, slot) for slot in range(policy.num_slots)
++                )
++            _request_id = rid
++        if not rid.startswith("measure-"):
++            return fn(self, batch, *args, **kwargs)
++        if batch.forward_mode.is_dllm_extend():
++            end = req.dllm_block_offset + batch.dllm_config.block_size
++            phase = "prefill" if end <= len(req.origin_input_ids) else "decode"
++        else:
++            phase = (
++                "decode"
++                if batch.forward_mode.is_decode() or batch.forward_mode.is_target_verify()
++                else "prefill"
++            )
++        if _device_stat is None:
++            _device_stat = Path(os.environ["EXPERT_BENCH_DEVICE_STAT"])
++        metrics = BatchMetrics()
++        torch.cuda.synchronize()
++        io_start = snapshot()
++        start = perf_counter()
++        _batch_metrics = metrics
++        try:
++            result = fn(self, batch, *args, **kwargs)
++            torch.cuda.synchronize()
++            seconds = perf_counter() - start
++            io_end = snapshot()
++        finally:
++            _batch_metrics = None
++        if hasattr(metrics, "routes"):
++            # The model forward is complete, so this does not add a per-layer sync.
++            for route in metrics.routes:
++                route["topk_ids"] = route["topk_ids"].cpu().tolist()
++        if hasattr(metrics, "route_logits") and metrics.route_logits:
++            # Variable T across phases (prefill ~40 / denoise 4 / fused 8), so append
++            # each route's [T, E] fp32 tensor raw and record the byte offset + shape.
++            logits_path = os.environ["EXPERT_BENCH_STEPS"] + ".logits.bin"
++            with open(logits_path, "ab") as f:
++                for route, lt in zip(metrics.routes, metrics.route_logits):
++                    arr = lt.detach().cpu().float().numpy()  # [T, E] fp32
++                    route["logits_offset"] = f.tell()
++                    route["logits_shape"] = list(arr.shape)
++                    f.write(arr.tobytes())
++            del metrics.route_logits
++        wave_ms = sum(start.elapsed_time(end) for start, end in metrics.events)
++        record = vars(metrics).copy()
++        del record["events"]
++        del record["spec_events"]
++        for name, start, end in metrics.spec_events:
++            key = f"spec_{name}_seconds"
++            record[key] = record.get(key, 0) + start.elapsed_time(end) / 1000
++        record.update(
++            rid=rid, phase=phase, seconds=seconds, wave_execution_seconds=wave_ms / 1000,
++            process_read_bytes=io_end[0] - io_start[0],
++            device_read_bytes=io_end[1] - io_start[1],
++        )
++        with open(os.environ["EXPERT_BENCH_STEPS"], "a") as output:
++            output.write(json.dumps(record) + "\n")
++        return result
++
++    return wrapped
+diff -ruN a/sglang/srt/layers/moe/paged_experts/ssd_store.py b/sglang/srt/layers/moe/paged_experts/ssd_store.py
+--- a/sglang/srt/layers/moe/paged_experts/ssd_store.py	1970-01-01 08:00:00
++++ b/sglang/srt/layers/moe/paged_experts/ssd_store.py	2026-12-14 10:50:19
+@@ -0,0 +1,115 @@
++"""Safetensors-backed expert storage for SGLang's eager pager."""
++
++import json
++import logging
++import os
++import re
++import struct
++from functools import lru_cache
++from pathlib import Path
++
++import torch
++from safetensors import safe_open
++
++from sglang.srt.layers.moe.paged_experts import dio
++
++
++logger = logging.getLogger(__name__)
++EXPERT_TENSOR = re.compile(
++    r"model\.layers\.(\d+)\.mlp\.experts\.(\d+)\.(gate|up|down)_proj\.weight"
++)
++
++
++def enabled():
++    return os.environ.get("SGLANG_SSD_EXPERT_OFFLOAD") == "1"
++
++
++def resident_weights(shards):
++    """Read only non-expert payloads during model startup."""
++    omitted = 0
++    for shard in shards:
++        with safe_open(shard, framework="pt", device="cpu") as source:
++            for name in sorted(source.keys()):
++                if EXPERT_TENSOR.fullmatch(name):
++                    omitted += 1
++                    continue
++                # Stage this tensor in ordinary RAM before the CUDA weight loader.
++                yield name, source.get_tensor(name).clone()
++    if not omitted:
++        raise ValueError("SSD expert paging requires individual expert tensors in the checkpoint")
++    logger.info("SSD expert paging skipped %d expert tensor payloads at startup", omitted)
++
++
++@lru_cache(maxsize=1)
++def expert_index(model_dir):
++    """Index payload locations while reading only the safetensors headers."""
++    directory = Path(model_dir)
++    weight_map = json.loads((directory / "model.safetensors.index.json").read_text())["weight_map"]
++    found = {}
++    for filename in sorted(set(weight_map.values())):
++        path = directory / filename
++        with path.open("rb") as shard:
++            (header_size,) = struct.unpack("<Q", shard.read(8))
++            header = json.loads(shard.read(header_size))
++        offsets = []
++        end = 0
++        for name, tensor in header.items():
++            match = EXPERT_TENSOR.fullmatch(name)
++            if match is None:
++                continue
++            if weight_map.get(name) != filename or tensor["dtype"] != "BF16":
++                raise ValueError(f"Unsupported SSD expert tensor {name} in {filename}")
++            start, stop = tensor["data_offsets"]
++            layer_id, expert_id, projection = match.groups()
++            offset = 8 + header_size + start
++            offsets.append(offset)
++            end = max(end, offset + stop - start)
++            found[(int(layer_id), int(expert_id), projection)] = (
++                path, offset, stop - start, tuple(tensor["shape"])
++            )
++        dio.note_shard(path, offsets, end)
++    return found
++
++
++class SSDExpertStore:
++    """Fill SGLang's caller-provided slots, one BF16 projection at a time."""
++
++    PROJECTIONS = (("gate", "w13_weight", "w1"), ("up", "w13_weight", "w3"), ("down", "w2_weight", "w2"))
++
++    def __init__(self, model_dir, layer, num_experts, slots):
++        index = expert_index(model_dir)
++        self.rows = tuple(
++            tuple(index[layer.layer_id, expert, projection] for projection, _, _ in self.PROJECTIONS)
++            for expert in range(num_experts)
++        )
++        self.layer_id = layer.layer_id
++        self.slots = slots
++        self.loads = 0
++        self.bytes_read = 0
++        logger.info("SSD expert paging allocated layer=%d slots=%d", self.layer_id, self.slots)
++
++    def page_in(self, layer, loads):
++        for expert, slot in loads:
++            for (_, parameter_name, shard_id), location in zip(self.PROJECTIONS, self.rows[expert]):
++                path, offset, size, shape = location
++                view = dio.read(path, offset, size)
++                if view is not None:
++                    weight = torch.frombuffer(view, dtype=torch.bfloat16).reshape(shape)
++                else:
++                    with path.open("rb") as shard:
++                        raw = bytearray(os.pread(shard.fileno(), size, offset))
++                    if len(raw) != size:
++                        raise OSError(f"Short read for layer {self.layer_id}, expert {expert}: {path}")
++                    weight = torch.frombuffer(raw, dtype=torch.bfloat16).reshape(shape)
++                layer._weight_loader_impl(
++                    param=getattr(layer, parameter_name), loaded_weight=weight,
++                    weight_name=parameter_name, shard_id=shard_id, expert_id=slot,
++                )
++                self.bytes_read += size
++                del weight
++            self.loads += 1
++        if loads and self.loads == len(loads):
++            logger.info(
++                "SSD expert paging first wave layer=%d experts=%d application_bytes=%d",
++                self.layer_id, self.loads, self.bytes_read,
++            )
+diff -ruN a/sglang/srt/managers/schedule_policy.py b/sglang/srt/managers/schedule_policy.py
+--- a/sglang/srt/managers/schedule_policy.py	2026-12-14 10:50:19
++++ b/sglang/srt/managers/schedule_policy.py	2026-12-14 10:50:19
+@@ -778,7 +778,7 @@
+ 
+         self.rem_dllm_tokens = (
+             self.rem_input_tokens
+-            if dllm_config.requires_separate_context_encoding
++            if dllm_config.use_prefill_extend
+             else max_running_reqs * self.dllm_block_size
+         )
+ 
+@@ -1001,7 +1001,7 @@
+     def _get_dllm_remain_tokens(self, req: Optional[Req] = None) -> int:
+         _rem_tokens = min(self.rem_dllm_tokens, int(self.rem_total_tokens))
+         if not (
+-            self.dllm_config.requires_separate_context_encoding
++            self.dllm_config.use_prefill_extend
+             and req is not None
+             and req.is_dllm_prefill()
+         ):
+@@ -1009,7 +1009,7 @@
+         if _rem_tokens <= 0:
+             _rem_tokens = self.rem_dllm_tokens
+ 
+-        if self.dllm_config.requires_separate_context_encoding:
++        if self.dllm_config.use_prefill_extend:
+             _rem_tokens = min(_rem_tokens, int(self.cur_rem_tokens) - self.page_size)
+             if self.is_hybrid_swa:
+                 _rem_tokens = min(
+@@ -1018,6 +1018,17 @@
+         return _rem_tokens
+ 
+     def _get_dllm_extend_len(self, req: Req, prefix_len: int) -> int:
++        if self.dllm_config.sdar_block_prefill:
++            block_size = self.dllm_block_size
++            remaining = (
++                req.dllm_block_prefill_end() - prefix_len
++                if req.is_dllm_prefill()
++                else block_size
++            )
++            limit = self._get_dllm_remain_tokens(req)
++            if req.is_dllm_prefill() and self.rem_chunk_tokens is not None:
++                limit = min(limit, self.rem_chunk_tokens)
++            return max(0, min(limit, remaining) // block_size * block_size)
+         if self.dllm_config.requires_separate_context_encoding:
+             remaining = (
+                 req.dllm_block_offset - prefix_len
+@@ -1095,7 +1106,16 @@
+ 
+         # Truncate input length to available tokens and update request metadata
+         cand_extend_input_len = len(req.full_untruncated_fill_ids) - req.prefix_len
+-        if (
++        if self.dllm_config.sdar_block_prefill:
++            _rem_tokens = self._get_dllm_extend_len(req, req.prefix_len)
++            if _rem_tokens <= 0:
++                return AddReqResult.NO_TOKEN
++            cand_extend_input_len = (
++                req.dllm_block_prefill_end() - req.prefix_len
++                if req.is_dllm_prefill()
++                else self.dllm_block_size
++            )
++        elif (
+             self.dllm_config.requires_separate_context_encoding
+             and req.is_dllm_prefill()
+         ):
+diff -ruN a/sglang/srt/managers/scheduler.py b/sglang/srt/managers/scheduler.py
+--- a/sglang/srt/managers/scheduler.py	2026-12-14 10:50:19
++++ b/sglang/srt/managers/scheduler.py	2026-12-14 10:50:19
+@@ -55,6 +55,8 @@
+ import psutil  # isort: skip
+ import setproctitle
+ import torch
++
++from sglang.srt.layers.moe.paged_experts import ssd_benchmark
+ import torch.distributed
+ from torch.distributed import barrier
+ 
+@@ -4611,6 +4613,7 @@
+                 batch.sampling_info = sched_sampling_info
+ 
+     @scheduler_stage_method(SCHEDULER_STAGE_RUN_BATCH)
++    @ssd_benchmark.measure_batch
+     def run_batch(
+         self,
+         batch: ScheduleBatch,
+diff -ruN a/sglang/srt/managers/tp_worker.py b/sglang/srt/managers/tp_worker.py
+--- a/sglang/srt/managers/tp_worker.py	2026-12-14 10:50:19
++++ b/sglang/srt/managers/tp_worker.py	2026-12-14 10:50:19
+@@ -598,6 +598,19 @@
+         algo_states = None
+         if self.dllm_algorithm.fdfo and batch is not None:
+             algo_states = [req.dllm_algo_state for req in batch.reqs]
++        if getattr(self.dllm_algorithm, 'sdar_fused_commit', False):
++            assert batch is not None and len(batch.reqs) == 1
++            req = batch.reqs[0]
++            algo_states = None
++            if (
++                forward_batch.forward_mode.is_dllm_extend()
++                and req.output_ids
++                and not req.dllm_incomplete_ids
++            ):
++                end = req.dllm_block_offset
++                start = end - self.dllm_algorithm.block_size
++                assert end == req.seqlen and start >= 0
++                algo_states = list(req.full_untruncated_fill_ids[start:end])
+ 
+         (
+             logits_output,
+diff -ruN a/sglang/srt/model_loader/loader.py b/sglang/srt/model_loader/loader.py
+--- a/sglang/srt/model_loader/loader.py	2026-12-14 10:50:19
++++ b/sglang/srt/model_loader/loader.py	2026-12-14 10:50:19
+@@ -50,6 +50,8 @@
+     get_remote_instance_transfer_engine_info_per_rank,
+     register_memory_region,
+ )
++from sglang.srt.layers.moe.paged_experts.ssd_store import enabled as ssd_experts_enabled
++from sglang.srt.layers.moe.paged_experts.ssd_store import resident_weights
+ from sglang.srt.runtime_context import (
+     get_exec,
+     get_model,
+@@ -631,7 +633,22 @@
+             hf_weights_files = list(resolved_source.weight_files)
+             use_safetensors = resolved_source.use_safetensors
+ 
+-        if self.load_config.load_format == LoadFormat.NPCACHE:
++        if (
++            ssd_experts_enabled()
++            and source.model_config is not None
++            and not source.model_config.is_draft_model
++        ):
++            if (
++                not get_exec().moe.enable_paged_experts
++                or not use_safetensors
++                or source.prefix
++                or startup_prefetch_started
++                or startup_prefetch_active
++                or get_model().weight_loader_prefetch_checkpoints
++            ):
++                raise RuntimeError("SSD expert paging needs local safetensors and eager paging")
++            weights_iterator = resident_weights(hf_weights_files)
++        elif self.load_config.load_format == LoadFormat.NPCACHE:
+             # Currently np_cache only support *.bin checkpoints
+             assert use_safetensors is False
+             weights_iterator = np_cache_weights_iterator(
+diff -ruN a/sglang/srt/models/llama_eagle3.py b/sglang/srt/models/llama_eagle3.py
+--- a/sglang/srt/models/llama_eagle3.py	2026-12-14 10:50:19
++++ b/sglang/srt/models/llama_eagle3.py	2026-12-14 10:50:19
+@@ -84,6 +84,7 @@
+         )
+ 
+         self.hidden_norm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
++        self.norm_before_residual = getattr(config, "norm_before_residual", False)
+ 
+     def forward(
+         self,
+@@ -98,6 +99,8 @@
+             # Input layer consumes target hidden states; no carried residual to fuse.
+             residual = hidden_states
+             hidden_states = self.hidden_norm(hidden_states)
++            if self.norm_before_residual:
++                residual = hidden_states
+             embeds = self.input_layernorm(embeds)
+             hidden_states = torch.cat([embeds, hidden_states], dim=-1)
+         else:
+diff -ruN a/sglang/srt/models/sdar_moe.py b/sglang/srt/models/sdar_moe.py
+--- a/sglang/srt/models/sdar_moe.py	2026-12-14 10:50:19
++++ b/sglang/srt/models/sdar_moe.py	2026-12-14 10:50:19
+@@ -147,6 +147,8 @@
+         hidden_states = hidden_states.view(-1, hidden_dim)
+ 
+         router_logits, _ = self.gate(hidden_states)  # (T, E)
++        from sglang.srt.layers.moe.paged_experts import ssd_benchmark
++        ssd_benchmark.note_logits(router_logits)
+         topk_output = self.topk(hidden_states, router_logits)
+         out = self.experts(hidden_states, topk_output)  # (T, H)
+ 
+diff -ruN a/sglang/srt/speculative/eagle_worker_v2.py b/sglang/srt/speculative/eagle_worker_v2.py
+--- a/sglang/srt/speculative/eagle_worker_v2.py	2026-12-14 10:50:19
++++ b/sglang/srt/speculative/eagle_worker_v2.py	2026-12-14 10:50:19
+@@ -5,6 +5,8 @@
+ 
+ import torch
+ 
++from sglang.srt.layers.moe.paged_experts import ssd_benchmark
++
+ from sglang.kernels.ops.speculative.topk1 import (
+     draft_topk1_argmax_only,
+     draft_topk1_postprocess,
+@@ -1976,6 +1978,7 @@
+             )
+             dw._rebuild_topk1_chain_buffers()
+ 
++    @ssd_benchmark.measure_verify
+     def verify(self, batch: ScheduleBatch, pp_proxy_tensors=None, grammar_barrier=None):
+         return run_eagle_verify(
+             batch,
+diff -ruN a/sglang/srt/speculative/spec_utils.py b/sglang/srt/speculative/spec_utils.py
+--- a/sglang/srt/speculative/spec_utils.py	2026-12-14 10:50:19
++++ b/sglang/srt/speculative/spec_utils.py	2026-12-14 10:50:19
+@@ -8,6 +8,8 @@
+ from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional, Tuple
+ 
+ import torch
++
++from sglang.srt.layers.moe.paged_experts import ssd_benchmark
+ from huggingface_hub import snapshot_download
+ 
+ from sglang.kernels.ops.sampling import softmax as sampling_softmax
+@@ -849,11 +851,13 @@
+         yield
+ 
+ 
++@contextmanager
+ def spec_stage_span(name: str):
+     """Profiler span for a coarse speculative-decoding stage (``draft`` /
+     ``draft_extend`` / ``verify``).
+     """
+-    return profile_range(name)
++    with profile_range(name), ssd_benchmark.spec_stage(name):
++        yield
+ 
+ 
+ def move_accept_tokens_to_target_kvcache(

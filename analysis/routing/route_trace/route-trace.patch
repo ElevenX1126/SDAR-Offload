@@ -1,0 +1,88 @@
+diff --git a/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py b/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py
+--- a/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py
++++ b/sglang/srt/layers/moe/paged_experts/ssd_benchmark.py
+@@ -44,16 +44,36 @@ def note_denoise(remaining):
+     return [count == 0 for count in remaining]
+ 
+ 
++def route_trace_enabled():
++    return _batch_metrics is not None and hasattr(_batch_metrics, "routes")
++
++
+ def note_fused_pair():
+     if _batch_metrics is not None:
+         _batch_metrics.fused_pairs += 1
+ 
+ 
+-def note_route(waves, layer_id, distinct):
+-    if _batch_metrics is not None and hasattr(_batch_metrics, 'routes'):
+-        _batch_metrics.routes.append((
+-            layer_id, distinct, len(waves), sum(len(wave.loads) for wave in waves)
+-        ))
++def note_route(
++    waves,
++    layer_id,
++    distinct,
++    *,
++    topk_ids=None,
++    resident_before=None,
++    resident_after=None,
++):
++    if route_trace_enabled():
++        _batch_metrics.routes.append(
++            {
++                "layer_id": layer_id,
++                # Keep the small tensor on device until measure_batch has synchronized.
++                "topk_ids": topk_ids.detach().clone(),
++                "distinct": list(distinct),
++                "waves": [
++                    {
++                        "experts": list(wave.experts),
++                        "slots": list(wave.slots),
++                        "loads": [list(pair) for pair in wave.loads],
++                    }
++                    for wave in waves
++                ],
++                # Ordered least-recently-used first.
++                "resident_before": [list(pair) for pair in resident_before],
++                "resident_after": [list(pair) for pair in resident_after],
++            }
++        )
+     if _batch_metrics is not None:
+         _batch_metrics.layers += 1
+         _batch_metrics.waves += len(waves)
+@@ -159,6 +179,10 @@ def measure_batch(fn):
+             io_end = snapshot()
+         finally:
+             _batch_metrics = None
++        if hasattr(metrics, "routes"):
++            # The model forward is complete, so this does not add a per-layer sync.
++            for route in metrics.routes:
++                route["topk_ids"] = route["topk_ids"].cpu().tolist()
+         wave_ms = sum(start.elapsed_time(end) for start, end in metrics.events)
+         record = vars(metrics).copy()
+         del record["events"]
+diff --git a/sglang/srt/layers/moe/paged_experts/executor.py b/sglang/srt/layers/moe/paged_experts/executor.py
+--- a/sglang/srt/layers/moe/paged_experts/executor.py
++++ b/sglang/srt/layers/moe/paged_experts/executor.py
+@@ -64,9 +64,20 @@ class EagerExecutor:
+         topk_output = dispatch_output.topk_output
+         topk_ids = topk_output.topk_ids
+         distinct = [e for e in torch.unique(topk_ids).tolist() if e >= 0]
++        tracing = ssd_benchmark.route_trace_enabled()
++        resident_before = list(self.policy.resident.items()) if tracing else None
+         merged = None
+         waves = plan_waves(policy=self.policy, distinct=distinct)
+-        ssd_benchmark.note_route(waves, layer.layer_id, distinct)
++        resident_after = list(self.policy.resident.items()) if tracing else None
++        ssd_benchmark.note_route(
++            waves,
++            layer.layer_id,
++            distinct,
++            topk_ids=topk_ids if tracing else None,
++            resident_before=resident_before,
++            resident_after=resident_after,
++        )
+         for wave in waves:
+             with ssd_benchmark.page_in():
+                 self.store.page_in(layer=layer, loads=wave.loads)

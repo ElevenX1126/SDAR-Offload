@@ -1,0 +1,7 @@
+mtbench_writing/84
+mtbench_math/111
+mtbench_coding/123
+mtbench_stem/146
+mtbench_humanities/156
+mtbench_reasoning/110
+mtbench_roleplay/94

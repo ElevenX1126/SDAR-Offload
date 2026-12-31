@@ -1,0 +1,53 @@
+{
+  "sglang": "0.5.23",
+  "options": {
+    "trust_remote_code": true,
+    "tp_size": 1,
+    "dtype": "bfloat16",
+    "context_length": 8192,
+    "max_total_tokens": 8192,
+    "max_running_requests": 1,
+    "mem_fraction_static": 0.72,
+    "attention_backend": "flashinfer",
+    "moe_runner_backend": "triton",
+    "disable_cuda_graph": true,
+    "disable_radix_cache": true,
+    "enable_paged_experts": true,
+    "paged_experts_num_resident": 32,
+    "weight_loader_disable_mmap": true,
+    "model_loader_extra_config": "{\"enable_multithread_load\": false}",
+    "disable_overlap_schedule": true,
+    "incremental_streaming_output": false,
+    "log_level": "info",
+    "dllm_algorithm": "LowConfidence"
+  },
+  "sampling": {
+    "temperature": 0,
+    "top_k": 1,
+    "top_p": 1.0,
+    "max_new_tokens": 4096,
+    "stop_token_ids": [
+      151643,
+      151645
+    ],
+    "ignore_eos": false
+  },
+  "manifest_sha256": "3000df091dfaafcd2d3342d8856d1f5a38b5d1df2506d8fde831340a9b068b2d",
+  "config_sha256": "7e716347933e3970ab410f863443b847e582eefe971911220e297297cc01ef86",
+  "opencompass_commit": "4c2749ba103448f45520e8411533710a1e66574d",
+  "checkpoint_commit": "f5add2a159163a2a8f07e9da7dfcbfaadc73d6d4",
+  "block_size": 4,
+  "threshold": 0.85,
+  "workers": 5,
+  "routing": {
+    "mode": "lam",
+    "fused": true,
+    "ordinary_denoise": true,
+    "implementation": "greedy",
+    "price": 0.007,
+    "price_t4": 0.018,
+    "commit_exact": false,
+    "commit_weight": 1.0,
+    "layer_lambda_scale": ""
+  }
+}

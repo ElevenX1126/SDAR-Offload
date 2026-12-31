@@ -1,0 +1,40 @@
+# Python & build artifacts
+__pycache__/
+*.py[cod]
+*.so
+*.o
+*.a
+build/
+dist/
+*.egg-info/
+
+# OS & editor junk
+.DS_Store
+._*
+*.swp
+.vscode/
+.idea/
+
+# Local environment & credentials
+.env
+*.pem
+*.key
+*.exp
+
+# Large data, models, weights & raw traces (never commit to Git)
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.nsys-rep
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.zip
+*.tar.gz
+*.log
+/overlay/
+/runs/
+/packs/
+/models/
+/datasets/
